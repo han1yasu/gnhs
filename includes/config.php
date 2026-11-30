@@ -38,8 +38,19 @@ define('DB_USER', getenv('DB_USER') ?: 'root');
 define('DB_PASS', getenv('DB_PASS') ?: '');
 define('DB_NAME', getenv('DB_NAME') ?: 'gnhs_guidance');
 
-function getDB(): PDO {
+function isMysqlGoneAwayError(Throwable $e): bool {
+    $msg = strtolower($e->getMessage());
+    return str_contains($msg, '2006')
+        || str_contains($msg, 'gone away')
+        || str_contains($msg, 'lost connection')
+        || str_contains($msg, '2013');
+}
+
+function getDB(bool $forceReconnect = false): PDO {
     static $pdo = null;
+    if ($forceReconnect) {
+        $pdo = null;
+    }
     if (!$pdo) {
         $dsn = "mysql:host=".DB_HOST.";dbname=".DB_NAME.";charset=utf8mb4";
         $options = [
@@ -55,7 +66,7 @@ function getDB(): PDO {
         } catch(Exception $e) {}
 
         // Run heavy schema/data migrations only once per environment
-        $schemaFlag = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'gnhs_schema_v7_' . md5(__DIR__ . DB_NAME) . '.flag';
+        $schemaFlag = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'gnhs_schema_v8_' . md5(__DIR__ . DB_NAME) . '.flag';
         if (!file_exists($schemaFlag)) {
         // Ensure database timestamps match Philippine Standard Time (PHT, UTC+8)
         try {
@@ -211,10 +222,48 @@ function getDB(): PDO {
                 INDEX(status)
             )");
         } catch(Exception $e){}
+        try { $pdo->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_photo VARCHAR(255) DEFAULT NULL"); } catch(Exception $e){}
+        try { $pdo->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS advisory_class VARCHAR(60) DEFAULT NULL"); } catch(Exception $e){}
+        try { $pdo->exec("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS ai_summary TEXT DEFAULT NULL"); } catch(Exception $e){}
+        try { $pdo->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS is_follow_up TINYINT(1) DEFAULT 0"); } catch(Exception $e){}
+        try { $pdo->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS follow_up_msg TEXT DEFAULT NULL"); } catch(Exception $e){}
+        try { $pdo->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS follow_up_date DATETIME DEFAULT NULL"); } catch(Exception $e){}
+        try { $pdo->exec("ALTER TABLE counseling_sessions ADD COLUMN IF NOT EXISTS session_type VARCHAR(50) DEFAULT 'in-person'"); } catch(Exception $e){}
+        try { $pdo->exec("ALTER TABLE counseling_sessions ADD COLUMN IF NOT EXISTS location VARCHAR(100) DEFAULT 'Guidance Office'"); } catch(Exception $e){}
+        try { $pdo->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS resolution TEXT DEFAULT NULL"); } catch(Exception $e){}
+        try { $pdo->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS resolution_process VARCHAR(255) DEFAULT NULL"); } catch(Exception $e){}
+        try { $pdo->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS sanctions TEXT DEFAULT NULL"); } catch(Exception $e){}
+        try { $pdo->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS resolved_at DATETIME DEFAULT NULL"); } catch(Exception $e){}
+        try { $pdo->exec("ALTER TABLE counseling_sessions ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT NULL"); } catch(Exception $e){}
+        try { $pdo->exec("ALTER TABLE counseling_sessions ADD COLUMN IF NOT EXISTS started_at DATETIME DEFAULT NULL"); } catch(Exception $e){}
+        try { $pdo->exec("ALTER TABLE counseling_sessions ADD COLUMN IF NOT EXISTS ended_at DATETIME DEFAULT NULL"); } catch(Exception $e){}
+        try {
+            $pdo->exec("CREATE TABLE IF NOT EXISTS referral_messages (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                referral_id INT NOT NULL,
+                user_id INT NOT NULL,
+                message TEXT NOT NULL,
+                is_read TINYINT(1) DEFAULT 0,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                INDEX(referral_id),
+                INDEX(user_id)
+            )");
+            $pdo->exec("ALTER TABLE referral_messages ADD COLUMN IF NOT EXISTS is_read TINYINT(1) DEFAULT 0");
+        } catch(Exception $e) {}
         @file_put_contents($schemaFlag, date('c'));
         }
     }
     return $pdo;
+}
+
+function ensureLiveDB(): PDO {
+    try {
+        $pdo = getDB();
+        $pdo->query("SELECT 1");
+        return $pdo;
+    } catch (Throwable $e) {
+        return getDB(true);
+    }
 }
 
 function startSession(): void {
@@ -363,42 +412,6 @@ function requireLogin($role = ''): array {
     // Always refresh avatar_photo and advisory_class from DB so changes persist across pages
     try {
         $db   = getDB();
-        // Ensure columns exist silently
-        try { $db->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_photo VARCHAR(255) DEFAULT NULL"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS advisory_class VARCHAR(60) DEFAULT NULL"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret VARCHAR(64) DEFAULT NULL"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled TINYINT(1) DEFAULT 0"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS ai_summary TEXT DEFAULT NULL"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS is_follow_up TINYINT(1) DEFAULT 0"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS follow_up_msg TEXT DEFAULT NULL"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS follow_up_date DATETIME DEFAULT NULL"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS middle_name VARCHAR(50) DEFAULT NULL"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS suffix VARCHAR(10) DEFAULT NULL"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE counseling_sessions ADD COLUMN IF NOT EXISTS session_type VARCHAR(50) DEFAULT 'in-person'"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE counseling_sessions ADD COLUMN IF NOT EXISTS location VARCHAR(100) DEFAULT 'Guidance Office'"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS resolution TEXT DEFAULT NULL"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS resolution_process VARCHAR(255) DEFAULT NULL"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS sanctions TEXT DEFAULT NULL"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS resolved_at DATETIME DEFAULT NULL"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE counseling_sessions ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT NULL"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE counseling_sessions ADD COLUMN IF NOT EXISTS started_at DATETIME DEFAULT NULL"); } catch(Exception $e){}
-        try { $db->exec("ALTER TABLE counseling_sessions ADD COLUMN IF NOT EXISTS ended_at DATETIME DEFAULT NULL"); } catch(Exception $e){}
-
-        // Ensure referral_messages table exists
-        try {
-            $db->exec("CREATE TABLE IF NOT EXISTS referral_messages (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                referral_id INT NOT NULL,
-                user_id INT NOT NULL,
-                message TEXT NOT NULL,
-                is_read TINYINT(1) DEFAULT 0,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                INDEX(referral_id),
-                INDEX(user_id)
-            )");
-            $db->exec("ALTER TABLE referral_messages ADD COLUMN IF NOT EXISTS is_read TINYINT(1) DEFAULT 0");
-        } catch(Exception $e) {}
-
         $fresh = $db->prepare("SELECT role, position, avatar_photo, advisory_class, avatar_initials, first_name, last_name, grade_section FROM users WHERE id=? LIMIT 1");
         $fresh->execute([$u['id']]);
         $row = $fresh->fetch();
@@ -429,31 +442,32 @@ function jsonOut(array $data, int $code = 200): void {
     exit;
 }
 
-function generateCaseNumber(): string {
-    $db = getDB();
+function generateCaseNumber(?PDO $db = null): string {
+    $db = $db ?: ensureLiveDB();
     // Use MAX of existing number part to avoid duplicates even after deletions
     $max = (int)$db->query("SELECT COALESCE(MAX(CAST(SUBSTRING(case_number, 3) AS UNSIGNED)), 0) FROM cases")->fetchColumn();
     $next = $max + 1;
     // Loop until we find a number not already in use (safety check)
+    $chk = $db->prepare("SELECT COUNT(*) FROM cases WHERE case_number = ?");
     do {
         $candidate = 'C-' . str_pad($next, 4, '0', STR_PAD_LEFT);
-        $exists = (int)$db->prepare("SELECT COUNT(*) FROM cases WHERE case_number=?")->execute([$candidate])
-                  ? $db->query("SELECT COUNT(*) FROM cases WHERE case_number='$candidate'")->fetchColumn()
-                  : 0;
+        $chk->execute([$candidate]);
+        $exists = (int)$chk->fetchColumn();
         if ($exists) $next++;
     } while ($exists);
     return $candidate;
 }
 
-function generateRefNumber(): string {
-    $db = getDB();
+function generateRefNumber(?PDO $db = null): string {
+    $db = $db ?: ensureLiveDB();
     // Use MAX of existing number part to avoid duplicates even after deletions
     $max = (int)$db->query("SELECT COALESCE(MAX(CAST(SUBSTRING(ref_number, 3) AS UNSIGNED)), 0) FROM referrals")->fetchColumn();
     $next = $max + 1;
-    // Loop until we find a number not already in use (safety check)
+    $chk = $db->prepare("SELECT COUNT(*) FROM referrals WHERE ref_number = ?");
     do {
         $candidate = 'R-' . str_pad($next, 4, '0', STR_PAD_LEFT);
-        $exists = $db->query("SELECT COUNT(*) FROM referrals WHERE ref_number='$candidate'")->fetchColumn();
+        $chk->execute([$candidate]);
+        $exists = (int)$chk->fetchColumn();
         if ($exists) $next++;
     } while ($exists);
     return $candidate;

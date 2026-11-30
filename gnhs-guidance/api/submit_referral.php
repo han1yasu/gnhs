@@ -31,12 +31,13 @@ if (containsProfanity($studentName) || containsProfanity($observations)) {
 
 require_once __DIR__ . '/../includes/summarizer.php';
 
-try {
-    $db      = getDB();
-    $refNum  = generateRefNumber();
-    
-    // Generate AI summary via Gemini API or intelligent guidance fallback
-    $aiSummary = generateReferralSummary($concernType, $studentName, $observations, $urgency);
+// Run AI summary BEFORE DB write so MySQL connection never idles across external HTTP requests
+$aiSummary = generateReferralSummary($concernType, $studentName, $observations, $urgency);
+
+$writeReferral = function () use ($raw, $user, $studentName, $gradeSection, $concernType, $urgency, $observations, $aiSummary) {
+    $db = ensureLiveDB();
+    ensureCapstoneSecurityTables($db);
+    $refNum = generateRefNumber($db);
 
     // Attempt to match student in users table
     $studentId = !empty($raw['student_id']) ? (int)$raw['student_id'] : null;
@@ -64,7 +65,6 @@ try {
         if ($chk) {
             $hasStudentIdCol = true;
         } else {
-            // Attempt auto-migration
             $db->exec("ALTER TABLE referrals ADD COLUMN student_id INT(11) NULL DEFAULT NULL AFTER teacher_id");
             $hasStudentIdCol = true;
         }
@@ -81,13 +81,13 @@ try {
     }
     $newRefId = (int)$db->lastInsertId();
 
-    // Notify admins (flag urgent urgency for immediate browser push alerts)
+    // Notify admins (flag urgent urgency for immediate popup & browser push alerts)
     $admins = $db->query("SELECT id FROM users WHERE role IN ('admin','super_admin') AND COALESCE(is_active,1)=1")->fetchAll();
     $ns = $db->prepare("INSERT INTO notifications (user_id,title,message,type) VALUES (?,?,?,'referral')");
     $isUrgentRef = (strtolower($urgency) === 'urgent');
-    $refAlertTitle = $isUrgentRef ? "URGENT REFERRAL ALERT: $refNum" : "New Referral: $refNum";
+    $refAlertTitle = $isUrgentRef ? "URGENT REFERRAL ALERT — $refNum" : "New Referral: $refNum";
     foreach ($admins as $a) {
-        $ns->execute([$a['id'],$refAlertTitle,"Teacher {$user['first_name']} {$user['last_name']} submitted a ".strtoupper($urgency)." urgency referral."]);
+        $ns->execute([$a['id'],$refAlertTitle,"Teacher {$user['first_name']} {$user['last_name']} submitted a ".strtoupper($urgency)." urgency referral for {$studentName}."]);
     }
     logAuditEvent($db, $user, 'SUBMIT_REFERRAL', 'referral', $newRefId, (string)$refNum, "Urgency: {$urgency}; Type: {$concernType}");
 
@@ -99,6 +99,21 @@ try {
         $sMsg = "Teacher {$teacherFullName} has submitted a guidance referral on your behalf regarding \"{$concernLabel}\". The Guidance Office has received this and will coordinate with you for guidance and counseling support.";
         $db->prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, ?, ?, 'referral', 0, NOW())")
            ->execute([$studentId, $sTitle, $sMsg]);
+    }
+
+    return $refNum;
+};
+
+try {
+    try {
+        $refNum = $writeReferral();
+    } catch (Throwable $firstErr) {
+        if (isMysqlGoneAwayError($firstErr)) {
+            getDB(true);
+            $refNum = $writeReferral();
+        } else {
+            throw $firstErr;
+        }
     }
 
     jsonOut(['success'=>true,'ref_number'=>$refNum]);

@@ -140,16 +140,16 @@ function executeGeminiPrompt(string $apiKey, string $prompt): string {
         'generationConfig' => ['maxOutputTokens' => 1024, 'temperature' => 0.3]
     ]);
 
-    // Try fast models in order (3.5 models support both new and existing API keys; 2.5 kept as legacy fallback)
-    $models = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+    // Single tight-timeout Gemini request so submissions stay fast (< 2.5s) even if Google API lags
+    $models = ['gemini-3.5-flash'];
     foreach ($models as $model) {
         $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . urlencode($apiKey));
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_POST           => true,
             CURLOPT_POSTFIELDS     => $payload,
-            CURLOPT_CONNECTTIMEOUT => 3,
-            CURLOPT_TIMEOUT        => 6,
+            CURLOPT_CONNECTTIMEOUT => 1,
+            CURLOPT_TIMEOUT        => 2,
             CURLOPT_IPRESOLVE      => CURL_IPRESOLVE_V4,
             CURLOPT_SSL_VERIFYPEER => false,
             CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],

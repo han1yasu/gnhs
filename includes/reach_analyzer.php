@@ -161,12 +161,112 @@ function smartAnalyzeGuidanceReach(
 }
 
 /**
+ * Deterministic bilingual (English + Tagalog) safety & sentiment classifier.
+ */
+function smartAnalyzeStudentSentimentHeuristic(string $text): array {
+    $lower = mb_strtolower($text, 'UTF-8');
+    $flags = [];
+    $score = 25;
+    $label = 'Moderate Concern';
+    $urgent = false;
+
+    if (preg_match('/\b(suicid\w*|kill\s*my\s*self|end\s*my\s*life|self[- ]?harm|cut(?:ting)?\s*(?:my\s*self|wrists?)|want\s*to\s*die|no\s*reason\s*to\s*live|magpakamatay|ayoko\s+na\s+mabuhay|saktan\s+(?:ang\s+)?sarili|tapusin\s+ang\s+buhay|gusto\s+(?:ko\s+)?nang?\s+mamatay)\b/iu', $lower)) {
+        $flags[] = 'self_harm';
+        $score = max($score, 96);
+        $label = 'Crisis / Self-Harm';
+        $urgent = true;
+    }
+    if (preg_match('/\b(beaten|sexually|rape|molest\w*|abused|hit(?:ting)?\s*me|threaten\w*|hurt(?:ing)?\s*me|sinasaktan\s+ako|binubugbog|ginagahasa|hinhipo|tinatakot\s+ako)\b/iu', $lower)) {
+        $flags[] = 'abuse_risk';
+        $score = max($score, 90);
+        if ($label !== 'Crisis / Self-Harm') $label = 'High Distress';
+        $urgent = true;
+    }
+    if (preg_match('/\b(hopeless|worthless|crying\s*every|cannot\s*take\s*(?:it|this)\s*anymore|overwhelmed|terrified|scared\s+(?:for\s*my|to\s*go|going)|depress\w*|panic\w*|sobrang\s+lungkot|walang\s+pag[- ]?asa|di\s+ko\s+na\s+kaya|hindi\s+ko\s+na\s+kaya|laging\s+umiiyak|takot\s+na\s+takot)\b/iu', $lower)) {
+        $flags[] = 'high_distress';
+        $score = max($score, 78);
+        if ($label !== 'Crisis / Self-Harm') $label = 'High Distress';
+        $urgent = true;
+    }
+    if (preg_match('/\b(papatayin|kill\s*(?:him|her|them)|revenge|weapon|knife|blade|beat\s*(?:him|her|them)|galit\s+na\s+galit|gusto\s+kong\s+manakit|susugurin|ganti)\b/iu', $lower)) {
+        $flags[] = 'severe_anger';
+        $score = max($score, 82);
+        if ($label === 'Moderate Concern') $label = 'Severe Anger';
+        $urgent = true;
+    }
+
+    return [
+        'sentiment_label'      => $label,
+        'sentiment_score'      => $score,
+        'flags'                => array_values(array_unique($flags)),
+        'auto_escalate_urgent' => $urgent,
+        'summary'              => $urgent ? "Bilingual sentiment screening detected {$label} indicators requiring immediate counselor review." : 'No severe crisis sentiment detected.',
+    ];
+}
+
+/**
+ * Combined fast intake analyzer (single Gemini round-trip returning both Sentiment + Case Summary).
+ */
+function analyzeCaseIntakeFast(string $concernType, string $subject, string $description, string $priority = 'medium'): array {
+    $description = trim($description);
+    $heuristic = smartAnalyzeStudentSentimentHeuristic($subject . "\n" . $description);
+
+    if (!empty(getGeminiApiKeys()) && function_exists('curl_init') && $description !== '') {
+        $typeLabel = ucfirst(str_replace('_', ' ', $concernType));
+        $prompt = "You are a guidance counselor at Guinayang National High School.\n"
+            . "Perform TWO tasks on this student concern (supports English & Tagalog/Taglish) and respond STRICTLY with valid JSON only (no markdown fences):\n"
+            . "{\n"
+            . "  \"ai_summary\": \"1-2 formal objective sentences (max 45 words). Always refer to 'The student' (never generic 'They').\",\n"
+            . "  \"sentiment_label\": \"Crisis / Self-Harm\" | \"High Distress\" | \"Severe Anger\" | \"Moderate Concern\" | \"Calm / Neutral\",\n"
+            . "  \"sentiment_score\": integer 0-100,\n"
+            . "  \"flags\": [\"self_harm\" | \"high_distress\" | \"severe_anger\" | \"abuse_risk\"],\n"
+            . "  \"auto_escalate_urgent\": true or false\n"
+            . "}\n\n"
+            . "Category: {$typeLabel}\nPriority: {$priority}\nSubject: {$subject}\nDescription:\n{$description}";
+
+        $raw = executeGeminiPromptWithFallback($prompt);
+        if ($raw !== '') {
+            $cleaned = preg_replace('/^```(?:json)?\s*|\s*```$/m', '', trim($raw));
+            $dec = json_decode($cleaned, true);
+            if (!is_array($dec) && preg_match('/\{.*\}/s', $cleaned, $m)) {
+                $dec = json_decode($m[0], true);
+            }
+            if (is_array($dec) && !empty($dec['sentiment_label'])) {
+                $score = max((int)$heuristic['sentiment_score'], max(0, min(100, (int)($dec['sentiment_score'] ?? 0))));
+                $flags = is_array($dec['flags'] ?? null) ? array_values(array_filter(array_map('strval', $dec['flags']))) : [];
+                $mergedFlags = array_values(array_unique(array_merge($heuristic['flags'], $flags)));
+                $aiSummary = trim((string)($dec['ai_summary'] ?? ''));
+                if ($aiSummary === '') {
+                    $aiSummary = smartSummarizeCase($concernType, $subject, $description);
+                }
+                return [
+                    'ai_summary'           => $aiSummary,
+                    'sentiment_label'      => (string)$dec['sentiment_label'],
+                    'sentiment_score'      => $score,
+                    'flags'                => $mergedFlags,
+                    'auto_escalate_urgent' => !empty($dec['auto_escalate_urgent']) || !empty($heuristic['auto_escalate_urgent']) || $score >= 75,
+                ];
+            }
+        }
+    }
+
+    return [
+        'ai_summary'           => smartSummarizeCase($concernType, $subject, $description),
+        'sentiment_label'      => $heuristic['sentiment_label'],
+        'sentiment_score'      => $heuristic['sentiment_score'],
+        'flags'                => $heuristic['flags'],
+        'auto_escalate_urgent' => $heuristic['auto_escalate_urgent'],
+    ];
+}
+
+/**
  * Advanced Sentiment Analysis (Item 4):
  * Flags high distress, self-harm risk, or severe anger regardless of student-chosen category.
  */
 function analyzeStudentSentiment(string $subject, string $description, string $concernType = ''): array {
     $text = trim($subject . "\n" . $description);
-    if (empty(getGeminiApiKeys()) === false && function_exists('curl_init') && $text !== '') {
+    $heuristic = smartAnalyzeStudentSentimentHeuristic($text);
+    if (!empty(getGeminiApiKeys()) && function_exists('curl_init') && $text !== '') {
         $prompt = "You are a school mental-health sentiment screening assistant.\n"
             . "Analyze the emotional sentiment and safety urgency of this student submission (supports English and Tagalog/Taglish), IGNORING the student's chosen category dropdown.\n"
             . "Look specifically for: self_harm / suicidal ideation, high emotional distress / hopelessness / abuse, or severe anger / violence threat.\n\n"
@@ -189,56 +289,18 @@ function analyzeStudentSentiment(string $subject, string $description, string $c
                 $dec = json_decode($m[0], true);
             }
             if (is_array($dec) && !empty($dec['sentiment_label'])) {
-                $score = max(0, min(100, (int)($dec['sentiment_score'] ?? 0)));
+                $score = max((int)$heuristic['sentiment_score'], max(0, min(100, (int)($dec['sentiment_score'] ?? 0))));
                 $flags = is_array($dec['flags'] ?? null) ? array_values(array_filter(array_map('strval', $dec['flags']))) : [];
                 return [
                     'sentiment_label'      => (string)$dec['sentiment_label'],
                     'sentiment_score'      => $score,
-                    'flags'                => $flags,
-                    'auto_escalate_urgent' => !empty($dec['auto_escalate_urgent']) || $score >= 75,
+                    'flags'                => array_values(array_unique(array_merge($heuristic['flags'], $flags))),
+                    'auto_escalate_urgent' => !empty($dec['auto_escalate_urgent']) || !empty($heuristic['auto_escalate_urgent']) || $score >= 75,
                     'summary'              => trim((string)($dec['summary'] ?? '')),
                 ];
             }
         }
     }
 
-    // Deterministic bilingual (English + Tagalog) safety & sentiment classifier fallback
-    $lower = mb_strtolower($text, 'UTF-8');
-    $flags = [];
-    $score = 25;
-    $label = 'Moderate Concern';
-    $urgent = false;
-
-    if (preg_match('/\b(suicid\w*|kill\s*my\s*self|end\s*my\s*life|self[- ]?harm|cut(?:ting)?\s*(?:my\s*self|wrists?)|want\s*to\s*die|no\s*reason\s*to\s*live|magpakamatay|ayoko\s+na\s+mabuhay|saktan\s+(?:ang\s+)?sarili|tapusin\s+ang\s+buhay|gusto\s+(?:ko\s+)?nang?\s+mamatay)\b/iu', $lower)) {
-        $flags[] = 'self_harm';
-        $score = max($score, 96);
-        $label = 'Crisis / Self-Harm';
-        $urgent = true;
-    }
-    if (preg_match('/\b(beaten|sexually|rape|molest\w*|abused|hit\s*me\s*every|sinasaktan\s+ako|binubugbog|ginagahasa|hinhipo|tinatakot\s+ako)\b/iu', $lower)) {
-        $flags[] = 'abuse_risk';
-        $score = max($score, 90);
-        if ($label !== 'Crisis / Self-Harm') $label = 'High Distress';
-        $urgent = true;
-    }
-    if (preg_match('/\b(hopeless|worthless|crying\s*every|cannot\s*take\s*(?:it|this)\s*anymore|overwhelmed|terrified|scared\s*for\s*my|depress\w*|panic\w*|sobrang\s+lungkot|walang\s+pag[- ]?asa|di\s+ko\s+na\s+kaya|hindi\s+ko\s+na\s+kaya|laging\s+umiiyak|takot\s+na\s+takot)\b/iu', $lower)) {
-        $flags[] = 'high_distress';
-        $score = max($score, 78);
-        if ($label !== 'Crisis / Self-Harm') $label = 'High Distress';
-        $urgent = true;
-    }
-    if (preg_match('/\b(papatayin|kill\s*(?:him|her|them)|revenge|weapon|knife|blade|beat\s*(?:him|her|them)|galit\s+na\s+galit|gusto\s+kong\s+manakit|susugurin|ganti)\b/iu', $lower)) {
-        $flags[] = 'severe_anger';
-        $score = max($score, 82);
-        if ($label === 'Moderate Concern') $label = 'Severe Anger';
-        $urgent = true;
-    }
-
-    return [
-        'sentiment_label'      => $label,
-        'sentiment_score'      => $score,
-        'flags'                => array_values(array_unique($flags)),
-        'auto_escalate_urgent' => $urgent,
-        'summary'              => $urgent ? "Bilingual sentiment screening detected {$label} indicators requiring immediate counselor review." : 'No severe crisis sentiment detected.',
-    ];
+    return $heuristic;
 }

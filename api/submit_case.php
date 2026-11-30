@@ -191,38 +191,42 @@ if (!empty($_FILES['evidence'])) {
 }
 $evidenceJson = !empty($evidenceFiles) ? json_encode($evidenceFiles, JSON_UNESCAPED_SLASHES) : null;
 
-try {
-    $db        = getDB();
+// Run single fast AI call BEFORE touching the database so MySQL never idles or drops (2006)
+$intake = analyzeCaseIntakeFast($concernType, $subject, $description, $priority);
+$sentimentLabel = $intake['sentiment_label'] ?? 'Moderate Concern';
+$sentimentScore = (int)($intake['sentiment_score'] ?? 25);
+$sentimentFlagsJson = !empty($intake['flags']) ? json_encode($intake['flags']) : null;
+$aiSummary = $intake['ai_summary'] ?? '';
+if (!empty($intake['auto_escalate_urgent'])) {
+    $priority = 'high';
+}
+
+// Auto-flag is_against_adviser if text references teacher/adviser/instructor
+if (stripos($concernType, 'teacher') !== false || stripos($concernType, 'adviser') !== false ||
+    stripos($subject, 'teacher') !== false || stripos($subject, 'adviser') !== false ||
+    stripos($description, 'teacher') !== false || stripos($description, 'adviser') !== false ||
+    !empty($reportedTeacherName)) {
+    $isAgainstAdviser = 1;
+}
+
+// Encrypt student personal statement at rest using AES-256-GCM (Item 1)
+$encryptedDescription = encryptSensitive($description);
+$anonToken = $isAnon ? bin2hex(random_bytes(24)) : null;
+
+$writeCase = function () use (
+    $studentId, $isAnon, $anonToken, $concernType, $subject, $encryptedDescription, $aiSummary,
+    $priority, $incidentDate, $contact, $witnesses, $evidenceJson, $isPeerReport,
+    $reportedStudentName, $reportedStudentGrade, $isAgainstAdviser, $reportedTeacherName,
+    $sentimentLabel, $sentimentScore, $sentimentFlagsJson, $intake, $evidenceFiles
+) {
+    $db = ensureLiveDB();
     ensureCapstoneSecurityTables($db);
-    $caseNum   = generateCaseNumber();
-    $anonToken = $isAnon ? bin2hex(random_bytes(24)) : null;
-
-    // Advanced Sentiment Analysis (Item 4): detects distress/self-harm/anger regardless of chosen category
-    $sentiment = analyzeStudentSentiment($subject, $description, $concernType);
-    $sentimentLabel = $sentiment['sentiment_label'] ?? 'Moderate Concern';
-    $sentimentScore = (int)($sentiment['sentiment_score'] ?? 25);
-    $sentimentFlagsJson = !empty($sentiment['flags']) ? json_encode($sentiment['flags']) : null;
-    if (!empty($sentiment['auto_escalate_urgent'])) {
-        $priority = 'high';
-    }
-
-    // Generate summary via Gemini AI or intelligent guidance extractor
-    $aiSummary = generateCaseSummary($concernType, $subject, $description, $priority);
+    $caseNum = generateCaseNumber($db);
 
     // Counselor Workload Balancing Algorithm (Item 5): auto-assign to counselor with fewest Active/Ongoing cases
     $workloads  = getCounselorWorkloadList($db);
     $assignedTo = !empty($workloads) ? (int)$workloads[0]['id'] : null;
-
-    // Auto-flag is_against_adviser if text references teacher/adviser/instructor
-    if (stripos($concernType, 'teacher') !== false || stripos($concernType, 'adviser') !== false ||
-        stripos($subject, 'teacher') !== false || stripos($subject, 'adviser') !== false ||
-        stripos($description, 'teacher') !== false || stripos($description, 'adviser') !== false ||
-        !empty($reportedTeacherName)) {
-        $isAgainstAdviser = 1;
-    }
-
-    // Encrypt student personal statement at rest using AES-256-GCM (Item 1)
-    $encryptedDescription = encryptSensitive($description);
+    $assignedName = !empty($workloads) ? trim(($workloads[0]['first_name'] ?? '') . ' ' . ($workloads[0]['last_name'] ?? '')) : 'Guidance Counselor';
 
     $stmt = $db->prepare("INSERT INTO cases
         (case_number,student_id,is_anonymous,anon_token,concern_type,subject,description,ai_summary,priority,status,incident_date,preferred_contact,witnesses,evidence_files,assigned_to,is_peer_report,reported_student_name,reported_student_grade,is_against_adviser,reported_teacher_name,sentiment_label,sentiment_score,sentiment_flags)
@@ -240,37 +244,68 @@ try {
 
     logAuditEvent($db, $_SESSION['user'] ?? ['id' => $studentId, 'role' => 'student'], 'SUBMIT_CASE', 'case', $caseId, $caseNum, "Priority: {$priority}; Sentiment: {$sentimentLabel} ({$sentimentScore}%)");
 
-    // Notify counselor (flag URGENT/SEVERE immediately for Browser Push Notification listener)
-    if ($assignedTo) {
-        $peerTitle = $isPeerReport ? "Peer Report " : "";
-        $isUrgentAlert = ($priority === 'high' || !empty($sentiment['auto_escalate_urgent']));
-        $urgentPrefix = $isUrgentAlert ? "URGENT SEVERE ALERT — " : "New ";
-        $counselorNotifTitle = $urgentPrefix . ($isAnon ? "Anonymous " : "") . $peerTitle . "Case: $caseNum";
-        $extraDetails = [];
-        if ($isUrgentAlert) $extraDetails[] = "Sentiment Flag: {$sentimentLabel}";
-        if ($isPeerReport && $reportedStudentName) $extraDetails[] = "Reported for: $reportedStudentName";
-        if (!empty($evidenceFiles)) $extraDetails[] = count($evidenceFiles) . ' media evidence file(s)';
-        if (!empty($witnesses)) $extraDetails[] = 'witness information';
-        $extraStr = !empty($extraDetails) ? ' (' . implode(', ', $extraDetails) . ')' : '';
+    $peerTitle = $isPeerReport ? "Peer Report " : "";
+    $isUrgentAlert = ($priority === 'high' || !empty($intake['auto_escalate_urgent']));
+    $extraDetails = [];
+    if ($isUrgentAlert) $extraDetails[] = "Sentiment Flag: {$sentimentLabel}";
+    if ($isPeerReport && $reportedStudentName) $extraDetails[] = "Reported for: $reportedStudentName";
+    if (!empty($evidenceFiles)) $extraDetails[] = count($evidenceFiles) . ' media evidence file(s)';
+    if (!empty($witnesses)) $extraDetails[] = 'witness information';
+    $extraStr = !empty($extraDetails) ? ' (' . implode(', ', $extraDetails) . ')' : '';
 
-        $db->prepare("INSERT INTO notifications (user_id,title,message,type) VALUES (?,?,?,?)")
-           ->execute([$assignedTo, $counselorNotifTitle,
-               "A new ".strtoupper($priority)." priority ".str_replace('_',' ',$concernType)." case has been submitted$extraStr.",
-               'case_update']);
+    $ns = $db->prepare("INSERT INTO notifications (user_id,title,message,type) VALUES (?,?,?,?)");
+    if ($isUrgentAlert) {
+        // Alert ALL active Guidance Admins immediately when a High Priority / Urgent case is raised
+        $admins = $db->query("SELECT id FROM users WHERE role IN ('admin','super_admin') AND COALESCE(is_active,1)=1")->fetchAll();
+        $alertTitle = "HIGH PRIORITY URGENT CASE — " . ($isAnon ? "Anonymous " : "") . $peerTitle . "Case: $caseNum";
+        $baseMsg = "A new HIGH PRIORITY " . str_replace('_', ' ', $concernType) . " case ($caseNum) requires immediate attention$extraStr.";
+        $notifiedIds = [];
+        foreach ($admins as $adm) {
+            $aid = (int)$adm['id'];
+            $notifiedIds[] = $aid;
+            $msg = ($assignedTo && $aid === $assignedTo)
+                ? $baseMsg . " Assigned directly to you."
+                : $baseMsg . " Assigned to {$assignedName}.";
+            $ns->execute([$aid, $alertTitle, $msg, 'case_update']);
+        }
+        if ($assignedTo && !in_array($assignedTo, $notifiedIds, true)) {
+            $ns->execute([$assignedTo, $alertTitle, $baseMsg, 'case_update']);
+        }
+    } elseif ($assignedTo) {
+        $counselorNotifTitle = "New " . ($isAnon ? "Anonymous " : "") . $peerTitle . "Case: $caseNum";
+        $ns->execute([$assignedTo, $counselorNotifTitle,
+            "A new " . strtoupper($priority) . " priority " . str_replace('_', ' ', $concernType) . " case has been submitted$extraStr.",
+            'case_update']);
     }
+
     // Notify student
     if ($studentId) {
-        $studentNotifMsg = $isAnon 
+        $studentNotifMsg = $isAnon
             ? "Your anonymous case $caseNum has been submitted. Your identity is kept confidential from the counselor."
             : "Your case $caseNum has been submitted and is pending review.";
         $db->prepare("INSERT INTO notifications (user_id,title,message,type) VALUES (?,?,?,?)")
            ->execute([$studentId, "Case Submitted", $studentNotifMsg, 'case_update']);
     }
 
+    return ['case_number' => $caseNum, 'case_id' => $caseId];
+};
+
+try {
+    try {
+        $result = $writeCase();
+    } catch (Throwable $firstErr) {
+        if (isMysqlGoneAwayError($firstErr)) {
+            getDB(true);
+            $result = $writeCase();
+        } else {
+            throw $firstErr;
+        }
+    }
+
     jsonOut([
         'success'        => true,
-        'case_number'    => $caseNum,
-        'case_id'        => $caseId,
+        'case_number'    => $result['case_number'],
+        'case_id'        => $result['case_id'],
         'anon_token'     => $anonToken,
         'ai_summary'     => $aiSummary,
         'evidence_count' => count($evidenceFiles),

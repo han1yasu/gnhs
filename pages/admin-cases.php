@@ -373,7 +373,7 @@ $reopenedBannerHtml
 </div>
 
 <div class="modal-overlay hidden" id="caseReviewModal" onclick="closeCaseReview(event)">
-  <div class="modal-box" style="max-width:950px;width:95%;padding:30px">
+  <div class="modal-box" style="max-width:1120px;width:95%;padding:28px">
     <button class="modal-close" onclick="document.getElementById('caseReviewModal').classList.add('hidden')"><i class="fas fa-times"></i></button>
     <h2 class="modal-title">Review Case</h2>
     <div id="caseReviewBody"></div>

@@ -2967,9 +2967,13 @@ textarea:focus {
 /* ── CASE REVIEW MODAL ── */
 .review-grid {
   display: grid;
-  grid-template-columns: 1fr 320px;
+  grid-template-columns: minmax(0, 1.55fr) minmax(310px, 370px);
   gap: 24px;
+  align-items: start;
   margin-top: 16px
+}
+.review-grid > div {
+  min-width: 0;
 }
 
 .review-meta {

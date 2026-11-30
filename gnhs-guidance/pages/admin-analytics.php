@@ -679,7 +679,7 @@ canvas {
 
 <!-- Case Review Modal (Used when counselor clicks 'Quick Review') -->
 <div class="modal-overlay hidden" id="caseReviewModal" onclick="if(event.target===this)document.getElementById('caseReviewModal').classList.add('hidden')" style="z-index:10005">
-  <div class="modal-box" style="max-width:920px;width:95%;padding:28px;position:relative;border-radius:20px;box-shadow:0 25px 60px rgba(0,0,0,0.4);max-height:calc(100vh - 75px);overflow-y:auto">
+  <div class="modal-box" style="max-width:1120px;width:95%;padding:28px;position:relative;border-radius:20px;box-shadow:0 25px 60px rgba(0,0,0,0.4);max-height:calc(100vh - 75px);overflow-y:auto">
     <button type="button" class="modal-close" onclick="document.getElementById('caseReviewModal').classList.add('hidden')" style="cursor:pointer;position:absolute;top:18px;right:18px;width:34px;height:34px;background:var(--bg);border-radius:50%;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-2);transition:all .15s"><i class="fas fa-times"></i></button>
     <h2 class="modal-title" style="text-align:left;font-size:20px;margin-bottom:16px;color:var(--text)"><i class="fas fa-clipboard-check" style="color:var(--maroon)"></i> Review Case</h2>
     <div id="caseReviewBody"></div>

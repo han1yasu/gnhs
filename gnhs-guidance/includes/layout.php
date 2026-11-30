@@ -2361,20 +2361,20 @@ window.buildReachWorkflowHtml = function(sourceType, sourceId, refNumber, studen
     statusPill = '<span style="font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:#dcfce7;color:#15803d;border:1px solid #86efac"><i class="fas fa-check-circle"></i> 4A. Within Guidance Reach</span>';
   }
 
-  return '<div id="reachWorkflowCard_' + sourceType + '_' + sourceId + '" style="margin-top:16px;margin-bottom:16px;padding:14px;border-radius:10px;background:var(--bg);border:1.5px solid var(--border)">'
-    + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">'
-    + '<strong style="font-size:12px;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-2);display:flex;align-items:center;gap:6px"><i class="fas fa-code-branch" style="color:var(--maroon)"></i> Guidance Reach Evaluation</strong>'
+  return '<div id="reachWorkflowCard_' + sourceType + '_' + sourceId + '" style="margin-top:12px;margin-bottom:12px;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border)">'
+    + '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:6px">'
+    + '<strong style="font-size:11px;text-transform:uppercase;letter-spacing:0.4px;color:var(--text-2);display:flex;align-items:center;gap:5px"><i class="fas fa-code-branch" style="color:var(--maroon)"></i> Guidance Reach</strong>'
     + statusPill
     + '</div>'
-    + '<div style="font-size:12px;color:var(--text-3);margin-bottom:10px;line-height:1.45">Step 3: Analyze whether the Guidance Office can handle this concern internally (4A) or refer it to external personnel/agency (4B).</div>'
-    + '<button type="button" class="btn-sm-outline" id="btnAnalyzeReach_' + sourceType + '_' + sourceId + '" onclick="analyzeRecordReach(\'' + sourceType + '\', ' + Number(sourceId) + ')" style="width:100%;margin-bottom:10px;border-color:#2563eb;color:#2563eb;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;font-weight:700">'
-    + '<i class="fas fa-robot"></i> Analyze Concern Reach (Inside vs Outside)</button>'
-    + '<div id="reachAiResult_' + sourceType + '_' + sourceId + '" style="display:none;margin-bottom:10px;padding:10px 12px;border-radius:8px;font-size:12px;line-height:1.45"></div>'
-    + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'
-    + '<button type="button" class="btn-sm-outline" onclick="markWithinGuidanceReach(\'' + sourceType + '\', ' + Number(sourceId) + ')" style="border-color:#16a34a;color:#15803d;padding:8px 6px;font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:5px" title="4A. Handle inside Guidance Office"><i class="fas fa-check"></i> 4A. Within Reach</button>'
-    + '<button type="button" class="btn-sm-outline" onclick="openExternalReferralModal(\'' + sourceType + '\', ' + Number(sourceId) + ', \'' + escJs(refNumber) + '\', \'' + escJs(studentName) + '\', \'' + escJs(gradeSec) + '\')" style="border-color:#c2410c;color:#c2410c;padding:8px 6px;font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:5px" title="4B. Escalate & refer externally"><i class="fas fa-share-square"></i> 4B. Refer Externally</button>'
+    + '<div style="font-size:11.5px;color:var(--text-3);margin-bottom:8px;line-height:1.4">Step 3: Analyze whether Guidance handles this (4A) or refers externally (4B).</div>'
+    + '<button type="button" class="btn-sm-outline" id="btnAnalyzeReach_' + sourceType + '_' + sourceId + '" onclick="analyzeRecordReach(\'' + sourceType + '\', ' + Number(sourceId) + ')" style="width:100%;margin-bottom:8px;border-color:#2563eb;color:#2563eb;display:flex;align-items:center;justify-content:center;gap:6px;padding:6px 8px;font-size:11.5px;font-weight:700">'
+    + '<i class="fas fa-robot"></i> Analyze Concern Reach</button>'
+    + '<div id="reachAiResult_' + sourceType + '_' + sourceId + '" style="display:none;margin-bottom:8px;padding:8px 10px;border-radius:8px;font-size:11.5px;line-height:1.4"></div>'
+    + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">'
+    + '<button type="button" class="btn-sm-outline" onclick="markWithinGuidanceReach(\'' + sourceType + '\', ' + Number(sourceId) + ')" style="border-color:#16a34a;color:#15803d;padding:6px 5px;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:4px" title="4A. Handle inside Guidance Office"><i class="fas fa-check"></i> 4A. Within</button>'
+    + '<button type="button" class="btn-sm-outline" onclick="openExternalReferralModal(\'' + sourceType + '\', ' + Number(sourceId) + ', \'' + escJs(refNumber) + '\', \'' + escJs(studentName) + '\', \'' + escJs(gradeSec) + '\')" style="border-color:#c2410c;color:#c2410c;padding:6px 5px;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:4px" title="4B. Escalate & refer externally"><i class="fas fa-share-square"></i> 4B. External</button>'
     + '</div>'
-    + (extRef && extRef.destination ? '<div style="margin-top:8px;font-size:11.5px;color:var(--text-2);border-top:1px dashed var(--border);padding-top:8px"><strong>Reason:</strong> ' + escapeHtmlNotif(extRef.referral_reason || '') + ' &bull; <strong>Date:</strong> ' + escapeHtmlNotif(extRef.referral_date || '') + '</div>' : '')
+    + (extRef && extRef.destination ? '<div style="margin-top:6px;font-size:11px;color:var(--text-2);border-top:1px dashed var(--border);padding-top:6px"><strong>Reason:</strong> ' + escapeHtmlNotif(extRef.referral_reason || '') + ' &bull; <strong>Date:</strong> ' + escapeHtmlNotif(extRef.referral_date || '') + '</div>' : '')
     + '</div>';
 };
 

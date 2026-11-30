@@ -1353,38 +1353,38 @@ function buildReviewModal(c, notes, session, externalRef = null) {
     ${followUpCard}
     ${reopenBannerCard}
     ${sentimentBannerCard}
-    <div class="review-grid" style="grid-template-columns: 1.2fr 1fr; gap:25px; align-items:start">
-    <div>
-      ${c.ai_summary ? `<div class="ai-box" style="margin-bottom:20px;border-left:4px solid var(--blue);background:rgba(37,99,235,0.05)"><div class="ai-box-label" style="color:var(--blue);font-size:14px;margin-bottom:8px"><i class="fas fa-magic"></i> AI Summary</div><div class="ai-box-text" style="font-size:15px;line-height:1.6">${c.ai_summary}</div></div>` : ''}
-      <div style="margin-bottom:14px;background:var(--bg2);padding:20px;border-radius:8px;border:1px solid var(--border)">
-        <div style="font-size:13px;font-weight:800;color:var(--text-2);margin-bottom:12px;text-transform:uppercase;letter-spacing:1px"><i class="fas fa-quote-left" style="color:var(--maroon)"></i> Student's Description</div>
-        <div class="concern-text" style="font-size:15px;line-height:1.7;color:var(--text);background:transparent;padding:0;border:none;white-space:pre-wrap">${escapeHtml(c.description)}</div>
+    <div class="review-grid">
+    <div style="min-width:0">
+      ${c.ai_summary ? `<div class="ai-box" style="margin-bottom:18px;padding:18px 20px;border-left:4px solid var(--blue);background:rgba(37,99,235,0.05);border-radius:10px"><div class="ai-box-label" style="color:var(--blue);font-size:13.5px;font-weight:800;margin-bottom:8px;letter-spacing:0.3px"><i class="fas fa-magic"></i> AI Summary</div><div class="ai-box-text" style="font-size:15px;line-height:1.68;overflow-wrap:break-word">${escapeHtml(c.ai_summary)}</div></div>` : ''}
+      <div style="margin-bottom:16px;background:var(--bg2);padding:20px 22px;border-radius:10px;border:1px solid var(--border)">
+        <div style="font-size:13px;font-weight:800;color:var(--text-2);margin-bottom:12px;text-transform:uppercase;letter-spacing:0.8px"><i class="fas fa-quote-left" style="color:var(--maroon)"></i> Student's Description</div>
+        <div class="concern-text" style="font-size:15px;line-height:1.75;color:var(--text);background:transparent;padding:0;border:none;white-space:pre-wrap;overflow-wrap:break-word">${escapeHtml(c.description)}</div>
       </div>
 
       ${c.witnesses ? `
-      <div style="margin-bottom:14px;background:var(--bg2);padding:18px 20px;border-radius:8px;border:1px solid var(--border)">
-        <div style="font-size:13px;font-weight:800;color:var(--text-2);margin-bottom:8px;text-transform:uppercase;letter-spacing:1px">
+      <div style="margin-bottom:16px;background:var(--bg2);padding:18px 20px;border-radius:10px;border:1px solid var(--border)">
+        <div style="font-size:12.5px;font-weight:800;color:var(--text-2);margin-bottom:8px;text-transform:uppercase;letter-spacing:0.8px">
           <i class="fas fa-users" style="color:var(--maroon)"></i> Witnesses Mentioned
         </div>
-        <div style="font-size:14px;line-height:1.6;color:var(--text);background:var(--bg);padding:12px 14px;border-radius:8px;border:1px solid var(--border);white-space:pre-wrap">
+        <div style="font-size:14px;line-height:1.6;color:var(--text);background:var(--bg);padding:12px 14px;border-radius:8px;border:1px solid var(--border);white-space:pre-wrap;overflow-wrap:break-word">
           ${escapeHtml(c.witnesses)}
         </div>
       </div>` : ''}
 
-      <div style="margin-bottom:14px;background:var(--bg2);padding:18px 20px;border-radius:8px;border:1px solid var(--border)">
-        <div style="font-size:13px;font-weight:800;color:var(--text-2);margin-bottom:12px;text-transform:uppercase;letter-spacing:1px;display:flex;align-items:center;justify-content:space-between">
+      <div style="margin-bottom:14px;background:var(--bg2);padding:18px 20px;border-radius:10px;border:1px solid var(--border)">
+        <div style="font-size:12.5px;font-weight:800;color:var(--text-2);margin-bottom:10px;text-transform:uppercase;letter-spacing:0.8px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
           <span><i class="fas fa-photo-film" style="color:var(--maroon)"></i> Attached Student Evidence (${evidenceList.length})</span>
           <span style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:none"><i class="fas fa-lock"></i> Student Submitted Media</span>
         </div>
         ${evidenceList.length > 0 
           ? `<div class="evidence-gallery-grid">${renderEvidenceGallery(evidenceList)}</div>`
-          : `<div style="font-size:13px;color:var(--text-3);padding:10px 0"><i class="fas fa-info-circle"></i> No photo or video evidence was attached by the student.</div>`
+          : `<div style="font-size:13px;color:var(--text-3);padding:8px 0"><i class="fas fa-info-circle"></i> No photo or video evidence was attached by the student.</div>`
         }
       </div>
 
     </div>
-    <div style="background:var(--bg2);padding:20px;border-radius:8px;border:1px solid var(--border)">
-      <h3 style="margin-bottom:20px;font-size:16px;color:var(--text);border-bottom:1px solid var(--border);padding-bottom:10px"><i class="fas fa-sliders-h" style="color:var(--maroon)"></i> Action Panel</h3>
+    <div style="min-width:0;background:var(--bg2);padding:16px;border-radius:10px;border:1px solid var(--border);font-size:13px">
+      <h3 style="margin-bottom:14px;font-size:14.5px;color:var(--text);border-bottom:1px solid var(--border);padding-bottom:8px"><i class="fas fa-sliders-h" style="color:var(--maroon)"></i> Action Panel</h3>
       <div class="form-group">
         <label>Set Priority</label>
         <div class="prio-group">
@@ -1476,31 +1476,31 @@ function buildReviewModal(c, notes, session, externalRef = null) {
         <div class="input-wrap"><i class="fas fa-link"></i><input type="url" id="session-meeting-link" placeholder="e.g. https://meet.google.com/xyz-abc"></div>
         <small style="font-size:11.5px;color:var(--text-3);margin-top:4px;display:block">The student will receive this meeting link directly in their notification and counseling dashboard.</small>
       </div>
-      <div class="form-group" style="margin-top:20px;border-top:1px solid var(--border);padding-top:20px;display:flex;flex-direction:column;gap:10px">
-        <button type="button" class="btn-message-student" onclick="goToCaseChat(${c.id || _activeCaseId})">
+      <div class="form-group" style="margin-top:12px;border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:8px">
+        <button type="button" class="btn-message-student" style="padding:9px 12px;font-size:12.5px" onclick="goToCaseChat(${c.id || _activeCaseId})">
           <i class="fas fa-comment-dots"></i> Message Student
         </button>
-        <button type="button" class="btn-message-teacher" onclick="goToTeacherChatFromCase(${c.id || _activeCaseId}, ${!!(c.is_anonymous == 1 || c.is_anonymous === '1' || c.is_anonymous === true)})">
+        <button type="button" class="btn-message-teacher" style="padding:9px 12px;font-size:12.5px" onclick="goToTeacherChatFromCase(${c.id || _activeCaseId}, ${!!(c.is_anonymous == 1 || c.is_anonymous === '1' || c.is_anonymous === true)})">
           <i class="fas fa-chalkboard-teacher"></i> Message Teacher
         </button>
       </div>
       ${typeof window.buildReachWorkflowHtml === 'function' ? window.buildReachWorkflowHtml('case', c.id || _activeCaseId, c.case_number || '', c.student_name || 'Student', c.grade_section || '', c.guidance_scope || '', externalRef) : ''}
 
       <!-- Item 5: Counselor Workload Balancer Assignment -->
-      <div id="counselorWorkloadBox" style="margin-bottom:14px;padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--border)">
-        <div style="font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-2);margin-bottom:8px;display:flex;align-items:center;justify-content:space-between">
-          <span><i class="fas fa-scale-balanced" style="color:var(--maroon)"></i> Counselor Workload Assignment</span>
-          <span style="font-size:11px;font-weight:600;color:var(--text-3)">Current: ${escapeHtml(c.assigned_counselor || 'Unassigned')}</span>
+      <div id="counselorWorkloadBox" style="margin-bottom:12px;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);min-width:0">
+        <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.4px;color:var(--text-2);margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+          <span><i class="fas fa-scale-balanced" style="color:var(--maroon)"></i> Workload Assignment</span>
+          <span style="font-size:10.5px;font-weight:600;color:var(--text-3)">Current: ${escapeHtml(c.assigned_counselor || 'Unassigned')}</span>
         </div>
-        <div id="workloadCounselorList" style="font-size:12px;color:var(--text-3)">Loading counselor workload...</div>
+        <div id="workloadCounselorList" style="font-size:11.5px;color:var(--text-3)">Loading counselor workload...</div>
       </div>
 
-      <div class="review-actions">
-        <button class="btn-secondary" onclick="$('caseReviewModal').classList.add('hidden')">Cancel</button>
-        <button class="btn-primary" id="saveCaseBtn" onclick="saveCase()"><i class="fas fa-save"></i> Save Status</button>
+      <div class="review-actions" style="gap:8px">
+        <button class="btn-secondary" style="font-size:12.5px;padding:8px 12px" onclick="$('caseReviewModal').classList.add('hidden')">Cancel</button>
+        <button class="btn-primary" id="saveCaseBtn" style="font-size:12.5px;padding:8px 14px" onclick="saveCase()"><i class="fas fa-save"></i> Save Status</button>
       </div>
-      <div style="margin-top:10px;border-top:1px dashed var(--border);padding-top:10px;text-align:right">
-        <button type="button" class="btn-sm-outline" style="width:100%;border-color:#dc2626;color:#dc2626;font-size:12px" onclick="softDeleteCaseModal(${c.id || _activeCaseId}, '${escapeHtml(c.case_number || '')}')">
+      <div style="margin-top:8px;border-top:1px dashed var(--border);padding-top:8px;text-align:right">
+        <button type="button" class="btn-sm-outline" style="width:100%;border-color:#dc2626;color:#dc2626;font-size:11.5px;padding:6px 10px" onclick="softDeleteCaseModal(${c.id || _activeCaseId}, '${escapeHtml(c.case_number || '')}')">
           <i class="fas fa-box-archive"></i> Soft Delete (Preserve in Legal History)
         </button>
       </div>
@@ -1520,17 +1520,17 @@ async function loadCounselorWorkloadForCase(caseId, currentAssignedId) {
       return;
     }
     const opts = d.counselors.map(co => {
-      const badge = co.suggested ? ' ★ Recommended (Fewest Active)' : '';
+      const badge = co.suggested ? ' ★ Best' : '';
       const sel = Number(co.id) === Number(currentAssignedId) ? ' selected' : '';
-      return `<option value="${co.id}"${sel}>${escapeHtml(co.full_name)} — ${co.active_cases} Active [${co.load_status}]${badge}</option>`;
+      return `<option value="${co.id}"${sel}>${escapeHtml(co.full_name)} (${co.active_cases} Active · ${co.load_status}${badge})</option>`;
     }).join('');
     wrap.innerHTML = `
-      <div style="display:flex;gap:8px;align-items:center">
-        <select id="assignCounselorSel" class="status-select" style="flex:1;font-size:12px">${opts}</select>
-        <button type="button" class="btn-sm-primary" onclick="assignCaseToCounselor(${caseId})" style="white-space:nowrap;font-size:12px">Assign</button>
+      <div style="display:flex;gap:6px;align-items:center;min-width:0">
+        <select id="assignCounselorSel" class="status-select" style="flex:1;min-width:0;width:100%;font-size:11.5px;padding:6px 8px;text-overflow:ellipsis">${opts}</select>
+        <button type="button" class="btn-sm-primary" onclick="assignCaseToCounselor(${caseId})" style="white-space:nowrap;font-size:11.5px;padding:6px 10px;flex-shrink:0">Assign</button>
       </div>
-      <div style="margin-top:6px;font-size:11px;color:var(--text-3)">
-        <i class="fas fa-lightbulb" style="color:#d97706"></i> Suggests the counselor with fewest active/ongoing cases to balance caseloads.
+      <div style="margin-top:5px;font-size:10.5px;color:var(--text-3);line-height:1.35">
+        <i class="fas fa-lightbulb" style="color:#d97706"></i> Suggests the counselor with fewest active cases.
       </div>`;
   } catch (e) {
     wrap.textContent = 'Unable to load workload balance.';

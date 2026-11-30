@@ -8,10 +8,10 @@ $db = getDB();
 $studentFullName = trim(($user['first_name'] ?? '') . ' ' . ($user['last_name'] ?? ''));
 $revStudentName  = trim(($user['last_name'] ?? '') . ' ' . ($user['first_name'] ?? ''));
 
-// Fetch resolved or closed cases for this student
-$stmt = $db->prepare("SELECT * FROM cases WHERE student_id=? AND status IN ('resolved','closed') ORDER BY updated_at DESC, submitted_at DESC");
+// Fetch resolved or closed cases for this student (decrypted cleanly)
+$stmt = $db->prepare("SELECT * FROM cases WHERE deleted_at IS NULL AND student_id=? AND status IN ('resolved','closed') ORDER BY updated_at DESC, submitted_at DESC");
 $stmt->execute([$user['id']]);
-$cases = $stmt->fetchAll();
+$cases = array_map(fn($c) => decryptRowFields($c, ['description', 'resolution', 'follow_up_msg', 'guidance_recommendations']), $stmt->fetchAll());
 
 // Fetch archived teacher referrals for this student
 $refStmt = $db->prepare("SELECT r.*, CONCAT(t.first_name, ' ', t.last_name) AS teacher_name,

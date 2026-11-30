@@ -2,7 +2,23 @@
 // ── GNHS Guidance System — Config & DB ────────────────────────
 date_default_timezone_set('Asia/Manila');
 
-// Load environment configuration file if present (checks all possible server locations)
+require_once __DIR__ . '/security.php';
+
+// 1. Load .env configuration files first (API keys & encryption secret stay outside PHP files)
+$dotEnvLocations = [
+    dirname(__DIR__) . '/.env',
+    dirname(__DIR__, 2) . '/.env',
+    ($_SERVER['DOCUMENT_ROOT'] ?? '') . '/.env',
+    ($_SERVER['DOCUMENT_ROOT'] ?? '') . '/gnhs-guidance/.env',
+];
+foreach ($dotEnvLocations as $dotEnvPath) {
+    if (!empty($dotEnvPath) && is_file($dotEnvPath)) {
+        loadEnvFile($dotEnvPath);
+        break;
+    }
+}
+
+// 2. Fallback to env.php if present on host without .env support
 $envLocations = [
     __DIR__ . '/env.php',
     dirname(__DIR__) . '/includes/env.php',
@@ -39,7 +55,7 @@ function getDB(): PDO {
         } catch(Exception $e) {}
 
         // Run heavy schema/data migrations only once per environment
-        $schemaFlag = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'gnhs_schema_v6_' . md5(__DIR__ . DB_NAME) . '.flag';
+        $schemaFlag = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'gnhs_schema_v7_' . md5(__DIR__ . DB_NAME) . '.flag';
         if (!file_exists($schemaFlag)) {
         // Ensure database timestamps match Philippine Standard Time (PHT, UTC+8)
         try {
@@ -91,6 +107,7 @@ function getDB(): PDO {
         try { $pdo->exec("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS reopened_at DATETIME DEFAULT NULL"); } catch(Exception $e){}
         try { ensureReferralNotesTable($pdo); } catch(Exception $e){}
         try { ensureExternalReferralsTable($pdo); } catch(Exception $e){}
+        try { ensureCapstoneSecurityTables($pdo); } catch(Exception $e){}
         try {
             $m2 = $pdo->query("SELECT 1 FROM system_migrations WHERE migration_key = 'cleanup_statuses_and_admins_v3'")->fetch();
             if (!$m2) {
@@ -207,10 +224,34 @@ function startSession(): void {
 }
 
 function checkSessionTimeout(): void {
-    // Inactivity timeout disabled to prevent session drops during presentations and defense
-    if (session_status() === PHP_SESSION_NONE) return;
-    if (!empty($_SESSION['user'])) {
-        $_SESSION['last_activity'] = time();
+    if (session_status() === PHP_SESSION_NONE || empty($_SESSION['user'])) {
+        return;
+    }
+    $timeoutSeconds = 900; // 15 minutes strict inactivity window
+    $now = time();
+    $last = (int)($_SESSION['last_activity'] ?? $now);
+
+    if (($now - $last) >= $timeoutSeconds) {
+        $_SESSION = [];
+        session_destroy();
+        $isApi = (!empty($_SERVER['HTTP_ACCEPT']) && str_contains($_SERVER['HTTP_ACCEPT'], 'application/json'))
+              || (!empty($_SERVER['PHP_SELF']) && str_contains($_SERVER['PHP_SELF'], '/api/'));
+        if ($isApi) {
+            http_response_code(401);
+            header('Content-Type: application/json');
+            echo json_encode(['success' => false, 'timeout' => true, 'message' => 'Session expired due to 15 minutes of inactivity. Please log in again.']);
+            exit;
+        }
+        $isDouble = str_contains($_SERVER['REQUEST_URI'] ?? '', '/gnhs-guidance/gnhs-guidance/');
+        $loginUrl = $isDouble ? '/gnhs-guidance/gnhs-guidance/index.html?reason=timeout' : '/gnhs-guidance/index.html?reason=timeout';
+        header('Location: ' . $loginUrl);
+        exit;
+    }
+
+    // Do not let passive background notification polling reset the inactivity timer
+    $script = basename($_SERVER['PHP_SELF'] ?? '');
+    if ($script !== 'get_notifications.php') {
+        $_SESSION['last_activity'] = $now;
     }
 }
 

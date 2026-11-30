@@ -36,10 +36,10 @@ if ($filterStatus === 'resolved') {
     exit;
 }
 
-// 1. Fetch Student-submitted Cases (Active only)
-$caseWhere = "WHERE student_id=$uid AND status NOT IN ('resolved','closed')";
-if ($filterStatus) $caseWhere = "WHERE student_id=$uid AND status='".addslashes($filterStatus)."'";
-$cases = $db->query("SELECT * FROM cases $caseWhere ORDER BY submitted_at DESC, id DESC")->fetchAll();
+// 1. Fetch Student-submitted Cases (Active only, non-deleted)
+$caseWhere = "WHERE deleted_at IS NULL AND student_id=$uid AND status NOT IN ('resolved','closed')";
+if ($filterStatus) $caseWhere = "WHERE deleted_at IS NULL AND student_id=$uid AND status='".addslashes($filterStatus)."'";
+$cases = array_map(fn($c) => decryptRowFields($c, ['description', 'resolution', 'follow_up_msg']), $db->query("SELECT * FROM cases $caseWhere ORDER BY submitted_at DESC, id DESC")->fetchAll());
 
 // 2. Fetch Teacher Referrals filed for this student (Active only)
 $refWhere = "WHERE (
@@ -57,6 +57,7 @@ $refWhere = "WHERE (
 if ($filterStatus) {
     $refWhere .= " AND r.status = " . $db->quote($filterStatus);
 }
+$refWhere .= " AND r.deleted_at IS NULL";
 
 $refStmt = $db->prepare("SELECT r.*, 
     CONCAT(t.first_name, ' ', t.last_name) AS teacher_name, 

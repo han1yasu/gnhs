@@ -19,13 +19,13 @@ $db = getDB();
 if (empty($notes) && $sessionId > 0) {
     $sStmt = $db->prepare("SELECT notes FROM counseling_sessions WHERE id = ?");
     $sStmt->execute([$sessionId]);
-    $notes = trim($sStmt->fetchColumn() ?: '');
+    $notes = trim(decryptSensitive((string)($sStmt->fetchColumn() ?: '')));
 }
 
 if (empty($notes) && $caseId > 0) {
     $cnStmt = $db->prepare("SELECT content FROM case_notes WHERE case_id = ? AND note_type IN ('session_notes', 'observation', 'general') ORDER BY id DESC LIMIT 1");
     $cnStmt->execute([$caseId]);
-    $notes = trim($cnStmt->fetchColumn() ?: '');
+    $notes = trim(decryptSensitive((string)($cnStmt->fetchColumn() ?: '')));
 }
 
 // Check notes length
@@ -71,16 +71,16 @@ $existingSessions = [];
 if ($caseId > 0) {
     $sessStmt = $db->prepare("SELECT id, session_date, status, notes FROM counseling_sessions WHERE case_id = ? ORDER BY session_date ASC");
     $sessStmt->execute([$caseId]);
-    $existingSessions = $sessStmt->fetchAll();
+    $existingSessions = array_map(fn($s) => decryptRowFields($s, ['notes']), $sessStmt->fetchAll());
 } elseif ($referralId > 0) {
     $sessStmt = $db->prepare("SELECT id, session_date, status, notes FROM counseling_sessions WHERE referral_id = ? ORDER BY session_date ASC");
     $sessStmt->execute([$referralId]);
-    $existingSessions = $sessStmt->fetchAll();
+    $existingSessions = array_map(fn($s) => decryptRowFields($s, ['notes']), $sessStmt->fetchAll());
 }
 
 $concernType = $caseData['concern_type'] ?? 'general';
 $subject     = $caseData['subject'] ?? 'Counseling Session';
-$description = $caseData['description'] ?? '';
+$description = decryptSensitive((string)($caseData['description'] ?? ''));
 $studentName = $caseData['student_name'] ?? 'Student';
 
 $analysis = analyzeSessionConclusion($concernType, $subject, $description, $notes, $studentName, $existingSessions);

@@ -1326,6 +1326,21 @@ function buildReviewModal(c, notes, session, externalRef = null) {
       </div>
     </div>` : '';
 
+  const sentScore = Number(c.sentiment_score || 0);
+  const sentLabel = c.sentiment_label || '';
+  const sentIsUrgent = sentScore >= 70 || /crisis|self|distress|anger/i.test(sentLabel);
+  const sentimentBannerCard = sentLabel ? `
+    <div style="background:${sentIsUrgent ? 'rgba(220,38,38,0.08)' : 'rgba(22,163,74,0.08)'};border:1.5px solid ${sentIsUrgent ? 'rgba(220,38,38,0.35)' : 'rgba(22,163,74,0.35)'};border-radius:8px;padding:10px 14px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+      <div style="display:flex;align-items:center;gap:10px">
+        <i class="fas ${sentIsUrgent ? 'fa-heart-pulse' : 'fa-brain'}" style="color:${sentIsUrgent ? '#dc2626' : '#16a34a'};font-size:16px"></i>
+        <div style="font-size:12.5px">
+          <strong style="color:${sentIsUrgent ? '#b91c1c' : '#15803d'}">AI Sentiment Analysis: ${escapeHtml(sentLabel)}</strong>
+          <span style="color:var(--text-2);margin-left:6px">(Severity Score: ${sentScore}%)</span>
+        </div>
+      </div>
+      ${(Array.isArray(c.sentiment_flags_list) && c.sentiment_flags_list.length) ? `<div style="display:flex;gap:6px;flex-wrap:wrap">${c.sentiment_flags_list.map(f => `<span style="font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:#fee2e2;color:#991b1b">${escapeHtml(f.replace('_',' ').toUpperCase())}</span>`).join('')}</div>` : ''}
+    </div>` : '';
+
   body.innerHTML = `
   <div class="review-header-strip" style="display:flex;flex-wrap:wrap;gap:15px;background:var(--bg2);padding:15px;border-radius:8px;margin-bottom:20px;border:1px solid var(--border)">
       <div style="flex:1;min-width:120px"><label style="font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:1px;display:block;margin-bottom:4px">Case ID</label><strong style="color:var(--maroon);font-size:16px">#${escapeHtml(c.case_number)}</strong></div>
@@ -1337,6 +1352,7 @@ function buildReviewModal(c, notes, session, externalRef = null) {
     ${peerReportCard}
     ${followUpCard}
     ${reopenBannerCard}
+    ${sentimentBannerCard}
     <div class="review-grid" style="grid-template-columns: 1.2fr 1fr; gap:25px; align-items:start">
     <div>
       ${c.ai_summary ? `<div class="ai-box" style="margin-bottom:20px;border-left:4px solid var(--blue);background:rgba(37,99,235,0.05)"><div class="ai-box-label" style="color:var(--blue);font-size:14px;margin-bottom:8px"><i class="fas fa-magic"></i> AI Summary</div><div class="ai-box-text" style="font-size:15px;line-height:1.6">${c.ai_summary}</div></div>` : ''}
@@ -1469,12 +1485,105 @@ function buildReviewModal(c, notes, session, externalRef = null) {
         </button>
       </div>
       ${typeof window.buildReachWorkflowHtml === 'function' ? window.buildReachWorkflowHtml('case', c.id || _activeCaseId, c.case_number || '', c.student_name || 'Student', c.grade_section || '', c.guidance_scope || '', externalRef) : ''}
+
+      <!-- Item 5: Counselor Workload Balancer Assignment -->
+      <div id="counselorWorkloadBox" style="margin-bottom:14px;padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--border)">
+        <div style="font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-2);margin-bottom:8px;display:flex;align-items:center;justify-content:space-between">
+          <span><i class="fas fa-scale-balanced" style="color:var(--maroon)"></i> Counselor Workload Assignment</span>
+          <span style="font-size:11px;font-weight:600;color:var(--text-3)">Current: ${escapeHtml(c.assigned_counselor || 'Unassigned')}</span>
+        </div>
+        <div id="workloadCounselorList" style="font-size:12px;color:var(--text-3)">Loading counselor workload...</div>
+      </div>
+
       <div class="review-actions">
         <button class="btn-secondary" onclick="$('caseReviewModal').classList.add('hidden')">Cancel</button>
         <button class="btn-primary" id="saveCaseBtn" onclick="saveCase()"><i class="fas fa-save"></i> Save Status</button>
       </div>
+      <div style="margin-top:10px;border-top:1px dashed var(--border);padding-top:10px;text-align:right">
+        <button type="button" class="btn-sm-outline" style="width:100%;border-color:#dc2626;color:#dc2626;font-size:12px" onclick="softDeleteCaseModal(${c.id || _activeCaseId}, '${escapeHtml(c.case_number || '')}')">
+          <i class="fas fa-box-archive"></i> Soft Delete (Preserve in Legal History)
+        </button>
+      </div>
     </div>
   </div>`;
+  loadCounselorWorkloadForCase(c.id || _activeCaseId, c.assigned_to);
+}
+
+async function loadCounselorWorkloadForCase(caseId, currentAssignedId) {
+  const wrap = document.getElementById('workloadCounselorList');
+  if (!wrap) return;
+  try {
+    const r = await fetch(gnhsApi('get_counselor_workload.php?_t=' + Date.now()));
+    const d = await r.json();
+    if (!d.success || !d.counselors || !d.counselors.length) {
+      wrap.textContent = 'No active counselors found.';
+      return;
+    }
+    const opts = d.counselors.map(co => {
+      const badge = co.suggested ? ' ★ Recommended (Fewest Active)' : '';
+      const sel = Number(co.id) === Number(currentAssignedId) ? ' selected' : '';
+      return `<option value="${co.id}"${sel}>${escapeHtml(co.full_name)} — ${co.active_cases} Active [${co.load_status}]${badge}</option>`;
+    }).join('');
+    wrap.innerHTML = `
+      <div style="display:flex;gap:8px;align-items:center">
+        <select id="assignCounselorSel" class="status-select" style="flex:1;font-size:12px">${opts}</select>
+        <button type="button" class="btn-sm-primary" onclick="assignCaseToCounselor(${caseId})" style="white-space:nowrap;font-size:12px">Assign</button>
+      </div>
+      <div style="margin-top:6px;font-size:11px;color:var(--text-3)">
+        <i class="fas fa-lightbulb" style="color:#d97706"></i> Suggests the counselor with fewest active/ongoing cases to balance caseloads.
+      </div>`;
+  } catch (e) {
+    wrap.textContent = 'Unable to load workload balance.';
+  }
+}
+
+async function assignCaseToCounselor(caseId) {
+  const sel = document.getElementById('assignCounselorSel');
+  if (!sel || !sel.value) return;
+  try {
+    const d = await apiPost(gnhsApi('assign_counselor.php'), { case_id: caseId, counselor_id: sel.value });
+    if (d.success) {
+      showToast(d.message || 'Counselor assigned!', 'success');
+      setTimeout(() => location.reload(), 250);
+    } else {
+      showToast(d.message || 'Assignment failed.', 'error');
+    }
+  } catch (e) {
+    showToast('Error assigning counselor.', 'error');
+  }
+}
+
+async function softDeleteCaseModal(caseId, caseNum) {
+  const existing = document.getElementById('softDeleteCaseConfirmModal');
+  if (existing) existing.remove();
+  const overlay = document.createElement('div');
+  overlay.id = 'softDeleteCaseConfirmModal';
+  overlay.className = 'modal-overlay';
+  overlay.style.zIndex = '100080';
+  overlay.innerHTML = `
+    <div class="modal-box" style="max-width:440px;text-align:center;padding:28px 24px">
+      <div style="width:56px;height:56px;border-radius:16px;background:#fee2e2;color:#dc2626;display:flex;align-items:center;justify-content:center;font-size:24px;margin:0 auto 14px"><i class="fas fa-box-archive"></i></div>
+      <h3 style="margin:0 0 8px;font-size:18px;font-weight:800;color:var(--text)">Soft Delete Case #${escapeHtml(caseNum)}?</h3>
+      <p style="font-size:13px;color:var(--text-2);line-height:1.5;margin-bottom:18px">This sets a <code>deleted_at</code> timestamp to hide the record from active queues while <strong>preserving full institutional &amp; legal history</strong> in the database. You can restore it anytime.</p>
+      <div style="display:flex;gap:10px;justify-content:center">
+        <button type="button" class="btn-secondary" style="flex:1" onclick="document.getElementById('softDeleteCaseConfirmModal').remove()">Cancel</button>
+        <button type="button" class="btn-primary" id="btnConfirmSoftDelCase" style="flex:1;background:#dc2626;border-color:#b91c1c"><i class="fas fa-archive"></i> Confirm Soft Delete</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+  document.getElementById('btnConfirmSoftDelCase').onclick = async function() {
+    this.disabled = true;
+    const d = await apiPost(gnhsApi('soft_delete_record.php'), { action: 'soft_delete', source_type: 'case', source_id: caseId });
+    if (d.success) {
+      showToast(d.message, 'success');
+      overlay.remove();
+      $('caseReviewModal')?.classList.add('hidden');
+      setTimeout(() => location.reload(), 250);
+    } else {
+      showToast(d.message || 'Soft delete failed.', 'error');
+      this.disabled = false;
+    }
+  };
 }
 
 function selectPrio(el, val) {
@@ -2420,10 +2529,16 @@ async function sendChatMessage() {
   }
 }
 
-// Start polling for inbox unread counts on load
+// Start polling for inbox unread counts on load & handle session timeout query flag
 document.addEventListener('DOMContentLoaded', () => {
-    loadInbox();
-    setInterval(loadInbox, 10000); // Check inbox counts every 10s globally
+    if (typeof loadInbox === 'function' && (document.getElementById('chatInboxList') || document.querySelector('.sb-nav'))) {
+        loadInbox();
+        setInterval(loadInbox, 10000);
+    }
+    const reason = new URLSearchParams(window.location.search).get('reason');
+    if (reason === 'timeout' && typeof showToast === 'function') {
+        showToast('You were signed out automatically after 15 minutes of inactivity for student data privacy.', 'info');
+    }
 });
 
 

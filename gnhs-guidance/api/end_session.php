@@ -79,7 +79,7 @@ try {
             jsonOut(['success' => false, 'message' => 'Please provide the case resolution summary.'], 400);
         }
 
-        // Mark current session as completed if exists
+        // Mark current session as completed if exists (encrypt sensitive notes & recommendations)
         if ($sessionId > 0) {
             $updateSessionStmt = $db->prepare("UPDATE counseling_sessions 
                 SET status = 'completed', 
@@ -87,7 +87,7 @@ try {
                     notes = ?,
                     recommendations = ?
                 WHERE id = ?");
-            $updateSessionStmt->execute([$endNotes, $guidanceRec ?: null, $sessionId]);
+            $updateSessionStmt->execute([encryptSensitive($endNotes), $guidanceRec ? encryptSensitive($guidanceRec) : null, $sessionId]);
         }
 
         if ($caseId) {
@@ -100,34 +100,31 @@ try {
             $db->prepare("UPDATE referrals SET status = 'resolved' WHERE id = ?")
                ->execute([$session['referral_id']]);
 
-            // Notify referring teacher of resolution
+            // Item 8: Referrer Feedback Loop — notify referring teacher of Resolved closure WITHOUT confidential counseling notes
             try {
                 $rStmt = $db->prepare("SELECT * FROM referrals WHERE id = ?");
                 $rStmt->execute([$session['referral_id']]);
                 $refData = $rStmt->fetch();
                 if ($refData && !empty($refData['teacher_id'])) {
-                    $tTitle = "Referral #{$refData['ref_number']} Concluded & Resolved";
-                    $tMsg   = "Counselor {$counselorName} has completed the counseling session for your referred student {$refData['student_name']} regarding \"{$refData['concern_type']}\". The referral is now officially marked as RESOLVED.\n\n• Case Resolution Summary:\n{$resolution}";
-                    if (!empty($guidanceRec)) {
-                        $tMsg .= "\n\n• Guidance Recommendations:\n{$guidanceRec}";
-                    }
+                    $tTitle = "Referral #{$refData['ref_number']} Resolved";
+                    $tMsg   = "Counseling support for your referred student {$refData['student_name']} (Referral #{$refData['ref_number']}) has concluded and the case is now marked as RESOLVED. Confidential counseling session notes remain protected.";
                     $db->prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, ?, ?, 'referral', 0, NOW())")
                        ->execute([$refData['teacher_id'], $tTitle, $tMsg]);
                 }
             } catch (Exception $nte) {}
         }
 
-        // Save final session notes into case_notes or referral_notes if provided (internal, not visible to student)
+        // Save final session notes into case_notes or referral_notes if provided (AES-256 encrypted, internal only)
         if ($sessionNotes && $caseId) {
             $db->prepare("INSERT INTO case_notes (case_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'session_notes', ?, 0, NOW())")
-               ->execute([$caseId, $user['id'], "Session Notes: " . $sessionNotes]);
+               ->execute([$caseId, $user['id'], encryptSensitive("Session Notes: " . $sessionNotes)]);
         } elseif ($sessionNotes && !empty($session['referral_id'])) {
             ensureReferralNotesTable($db);
             $db->prepare("INSERT INTO referral_notes (referral_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'session_notes', ?, 0, NOW())")
-               ->execute([$session['referral_id'], $user['id'], "Session Notes: " . $sessionNotes]);
+               ->execute([$session['referral_id'], $user['id'], encryptSensitive("Session Notes: " . $sessionNotes)]);
         }
 
-        // Update cases table
+        // Update cases table (encrypt sensitive resolution & recommendations)
         if ($caseId) {
             $db->prepare("UPDATE cases 
                 SET status = 'resolved', 
@@ -138,9 +135,9 @@ try {
                     resolved_at = NOW(), 
                     updated_at = NOW() 
                 WHERE id = ?")
-               ->execute([$resolution, $guidanceRec ?: null, $sanctions ?: null, $caseId]);
+               ->execute([encryptSensitive($resolution), $guidanceRec ? encryptSensitive($guidanceRec) : null, $sanctions ?: null, $caseId]);
 
-            // Add resolution record in case_notes (visible to student)
+            // Add resolution record in case_notes (AES-256 encrypted, visible to student)
             $noteLog = "Case officially RESOLVED by Counselor {$counselorName}.\n\n• Resolution:\n{$resolution}";
             if ($sanctions) {
                 $noteLog .= "\n\n• School Rule Sanction / Action Imposed:\n{$sanctions}";
@@ -149,7 +146,7 @@ try {
                 $noteLog .= "\n\n• Guidance Recommendations:\n{$guidanceRec}";
             }
             $db->prepare("INSERT INTO case_notes (case_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'resolution', ?, 1, NOW())")
-               ->execute([$caseId, $user['id'], $noteLog]);
+               ->execute([$caseId, $user['id'], encryptSensitive($noteLog)]);
         } elseif (!empty($session['referral_id'])) {
             ensureReferralNotesTable($db);
             $noteLog = "Referral officially RESOLVED by Counselor {$counselorName}.\n\n• Resolution:\n{$resolution}";
@@ -160,8 +157,10 @@ try {
                 $noteLog .= "\n\n• Guidance Recommendations:\n{$guidanceRec}";
             }
             $db->prepare("INSERT INTO referral_notes (referral_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'resolution', ?, 1, NOW())")
-               ->execute([$session['referral_id'], $user['id'], $noteLog]);
+               ->execute([$session['referral_id'], $user['id'], encryptSensitive($noteLog)]);
         }
+
+        logAuditEvent($db, $user, 'RESOLVE_COUNSELING_SESSION', $caseId ? 'case' : 'referral', $caseId ?: ($session['referral_id'] ?? null), (string)$caseNumber, 'Concluded counseling session and marked record resolved (AES-256 encrypted).');
 
         // Send student notification
         if ($studentId) {
@@ -203,7 +202,7 @@ try {
 
         $guidanceRec = trim($raw['guidance_recommendations'] ?? '');
 
-        // Mark current session as ongoing progress (continuous tracking)
+        // Mark current session as ongoing progress (continuous tracking, encrypted at rest)
         if ($sessionId > 0) {
             $updateSessionStmt = $db->prepare("UPDATE counseling_sessions 
                 SET status = 'ongoing', 
@@ -211,26 +210,26 @@ try {
                     notes = ?,
                     recommendations = ?
                 WHERE id = ?");
-            $updateSessionStmt->execute([$endNotes, $guidanceRec ?: null, $sessionId]);
+            $updateSessionStmt->execute([encryptSensitive($endNotes), $guidanceRec ? encryptSensitive($guidanceRec) : null, $sessionId]);
         }
 
-        // Save session notes into case_notes or referral_notes if provided (internal, not visible to student)
+        // Save session notes into case_notes or referral_notes if provided (AES-256 encrypted, internal only)
         if ($sessionNotes && $caseId) {
             $db->prepare("INSERT INTO case_notes (case_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'session_notes', ?, 0, NOW())")
-               ->execute([$caseId, $user['id'], "Session Notes: " . $sessionNotes]);
+               ->execute([$caseId, $user['id'], encryptSensitive("Session Notes: " . $sessionNotes)]);
         } elseif ($sessionNotes && !empty($session['referral_id'])) {
             ensureReferralNotesTable($db);
             $db->prepare("INSERT INTO referral_notes (referral_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'session_notes', ?, 0, NOW())")
-               ->execute([$session['referral_id'], $user['id'], "Session Notes: " . $sessionNotes]);
+               ->execute([$session['referral_id'], $user['id'], encryptSensitive("Session Notes: " . $sessionNotes)]);
         }
 
-        // Keep case / referral status as ongoing, update recommendations if provided
+        // Keep case / referral status as ongoing, update encrypted recommendations if provided
         if ($caseId) {
             if ($guidanceRec) {
                 $db->prepare("UPDATE cases SET status = 'ongoing', guidance_recommendations = ?, updated_at = NOW() WHERE id = ?")
-                   ->execute([$guidanceRec, $caseId]);
+                   ->execute([encryptSensitive($guidanceRec), $caseId]);
                 $db->prepare("INSERT INTO case_notes (case_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'guidance_recommendation', ?, 1, NOW())")
-                   ->execute([$caseId, $user['id'], "Guidance Recommendations: " . $guidanceRec]);
+                   ->execute([$caseId, $user['id'], encryptSensitive("Guidance Recommendations: " . $guidanceRec)]);
             } else {
                 $db->prepare("UPDATE cases SET status = 'ongoing', updated_at = NOW() WHERE id = ?")
                    ->execute([$caseId]);
@@ -241,7 +240,7 @@ try {
             if (!$caseId && $guidanceRec) {
                 ensureReferralNotesTable($db);
                 $db->prepare("INSERT INTO referral_notes (referral_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'guidance_recommendation', ?, 1, NOW())")
-                   ->execute([$session['referral_id'], $user['id'], "Guidance Recommendations: " . $guidanceRec]);
+                   ->execute([$session['referral_id'], $user['id'], encryptSensitive("Guidance Recommendations: " . $guidanceRec)]);
             }
         }
 
@@ -252,12 +251,14 @@ try {
         $formattedDate = date('F d, Y \a\t g:i A', strtotime($nextDate));
         $formattedMode = ($nextType === 'online' || $nextType === 'virtual') ? 'Online / Virtual' : 'In-Person';
 
-        // Add record to case_notes
+        // Add record to case_notes (AES-256 encrypted)
         if ($caseId) {
             $noteLog = "Counseling session concluded for today. Case remains ONGOING.\nFollow-up session scheduled for {$formattedDate} ({$formattedMode})" . (($nextType === 'online' || $nextType === 'virtual') && $nextMeetingLink ? " (Link: {$nextMeetingLink})" : " at {$nextLocation}") . ($nextRemarks ? "\nRemarks: {$nextRemarks}" : "");
             $db->prepare("INSERT INTO case_notes (case_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'follow_up_scheduled', ?, 0, NOW())")
-               ->execute([$caseId, $user['id'], $noteLog]);
+               ->execute([$caseId, $user['id'], encryptSensitive($noteLog)]);
         }
+
+        logAuditEvent($db, $user, 'FOLLOW_UP_COUNSELING_SESSION', $caseId ? 'case' : 'referral', $caseId ?: ($session['referral_id'] ?? null), (string)$caseNumber, "Follow-up session scheduled for {$formattedDate}");
 
         // Send detailed notification to student
         if ($studentId) {
@@ -284,17 +285,8 @@ try {
                 $rStmt->execute([$session['referral_id']]);
                 $refData = $rStmt->fetch();
                 if ($refData && !empty($refData['teacher_id'])) {
-                    $tTitle = "Referral #{$refData['ref_number']} Update: Follow-Up Scheduled";
-                    $tMsg   = "Counselor {$counselorName} conducted a counseling session with your referred student {$refData['student_name']}.\n\nA follow-up session has been scheduled:\n\n• Next Session: {$formattedDate}\n• Session Mode: {$formattedMode}\n";
-                    if (($nextType === 'online' || $nextType === 'virtual') && !empty($nextMeetingLink)) {
-                        $tMsg .= "• Virtual Meeting Link: {$nextMeetingLink}\n";
-                    } else {
-                        $tMsg .= "• Location: {$nextLocation}\n";
-                    }
-                    if ($nextRemarks) {
-                        $tMsg .= "• Counselor Remarks: {$nextRemarks}\n";
-                    }
-                    $tMsg .= "\nThe referral status remains Ongoing.";
+                    $tTitle = "Referral #{$refData['ref_number']} Status: Ongoing Follow-Up";
+                    $tMsg   = "Guidance counseling is ONGOING for your referred student {$refData['student_name']} (Referral #{$refData['ref_number']}). A follow-up counseling session has been scheduled by the Guidance Office. (Confidential counseling notes remain protected.)";
                     $db->prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, ?, ?, 'referral', 0, NOW())")
                        ->execute([$refData['teacher_id'], $tTitle, $tMsg]);
                 }

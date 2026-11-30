@@ -49,16 +49,17 @@ try {
             $db->prepare("UPDATE cases SET guidance_scope = 'within_reach', updated_at = NOW() WHERE id = ?")->execute([$sourceId]);
             $noteTxt = "Reach Evaluation (4A — Handle Within Guidance Scope) by {$officerName}." . ($remarks ? "\nRemarks: {$remarks}" : '');
             $db->prepare("INSERT INTO case_notes (case_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'reach_eval', ?, 0, NOW())")
-               ->execute([$sourceId, $user['id'], $noteTxt]);
+               ->execute([$sourceId, $user['id'], encryptSensitive($noteTxt)]);
         } else {
             $db->prepare("UPDATE referrals SET guidance_scope = 'within_reach' WHERE id = ?")->execute([$sourceId]);
             $noteTxt = "Reach Evaluation (4A — Handle Within Guidance Scope) by {$officerName}." . ($remarks ? "\nRemarks: {$remarks}" : '');
             $db->prepare("INSERT INTO referral_notes (referral_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'reach_eval', ?, 0, NOW())")
-               ->execute([$sourceId, $user['id'], $noteTxt]);
+               ->execute([$sourceId, $user['id'], encryptSensitive($noteTxt)]);
         }
 
         // Clean up any stale external referral row only if none was completed yet
         $db->prepare("DELETE FROM external_referrals WHERE source_type = ? AND source_id = ? AND status = 'referred'")->execute([$sourceType, $sourceId]);
+        logAuditEvent($db, $user, 'EVALUATE_REACH_WITHIN', $sourceType, $sourceId, '', 'Evaluated as Within Guidance Reach (4A).');
 
         jsonOut(['success' => true, 'reach' => 'within_reach', 'message' => 'Marked as Within Guidance Reach (4A — Handle Case Internally).']);
     }
@@ -99,11 +100,12 @@ try {
 
         if ($existing['source_type'] === 'case') {
             $db->prepare("INSERT INTO case_notes (case_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'external_outcome', ?, 0, NOW())")
-               ->execute([(int)$existing['source_id'], $user['id'], $logText]);
+               ->execute([(int)$existing['source_id'], $user['id'], encryptSensitive($logText)]);
         } else {
             $db->prepare("INSERT INTO referral_notes (referral_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'external_outcome', ?, 0, NOW())")
-               ->execute([(int)$existing['source_id'], $user['id'], $logText]);
+               ->execute([(int)$existing['source_id'], $user['id'], encryptSensitive($logText)]);
         }
+        logAuditEvent($db, $user, 'UPDATE_EXTERNAL_OUTCOME', (string)$existing['source_type'], (int)$existing['source_id'], (string)$existing['reference_number'], "Status: {$statusLabel}");
 
         jsonOut(['success' => true, 'message' => 'Follow-up notes and outcome saved!']);
     }
@@ -195,7 +197,9 @@ try {
             . ($followupNotes ? "\n• Follow-up Notes: {$followupNotes}" : '')
             . ($outcome ? "\n• Outcome: {$outcome}" : '');
         $db->prepare("INSERT INTO case_notes (case_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'external_referral', ?, 0, NOW())")
-           ->execute([$sourceId, $user['id'], $noteContent]);
+           ->execute([$sourceId, $user['id'], encryptSensitive($noteContent)]);
+
+        logAuditEvent($db, $user, 'EXTERNAL_REFERRAL', 'case', $sourceId, (string)$srcRow['ref_num'], "Referred externally to {$destination}");
 
         if (!empty($srcRow['student_id'])) {
             $nMsg = "Your case #{$srcRow['ref_num']} has been endorsed to {$destination} ({$refDate}) for specialized support.\n\nRemarks: " . ($remarks ?: $reason);
@@ -212,7 +216,9 @@ try {
             . ($followupNotes ? "\n• Follow-up Notes: {$followupNotes}" : '')
             . ($outcome ? "\n• Outcome: {$outcome}" : '');
         $db->prepare("INSERT INTO referral_notes (referral_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'external_referral', ?, 0, NOW())")
-           ->execute([$sourceId, $user['id'], $noteContent]);
+           ->execute([$sourceId, $user['id'], encryptSensitive($noteContent)]);
+
+        logAuditEvent($db, $user, 'EXTERNAL_REFERRAL', 'referral', $sourceId, (string)$srcRow['ref_num'], "Referred externally to {$destination}");
 
         if (!empty($srcRow['teacher_id'])) {
             $tMsg = "Referral #{$srcRow['ref_num']} for {$srcRow['student_name']} was assessed as outside school counseling scope and endorsed to {$destination} on {$refDate}.\n\nGuidance Remarks: " . ($remarks ?: $reason);

@@ -36,9 +36,10 @@ try {
         jsonOut(['success'=>false, 'message'=>'Case not found or not eligible for appeal.']);
     }
     
-    // Update case with follow_up
+    // Update case with encrypted follow_up message
     $update = $db->prepare("UPDATE cases SET is_follow_up=1, follow_up_msg=?, follow_up_date=NOW(), updated_at=NOW() WHERE id=?");
-    $update->execute([$message, $caseId]);
+    $update->execute([encryptSensitive($message), $caseId]);
+    logAuditEvent($db, $user, 'SUBMIT_APPEAL', 'case', $caseId, (string)$case['case_number'], 'Student submitted case appeal / follow-up.');
     
     // Notify counselor if assigned, or all counselors if unassigned
     $notifTitle = "Case Appealed: {$case['case_number']}";

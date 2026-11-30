@@ -50,7 +50,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
            ->execute([$counselorResponse, $caseId]);
         
         $db->prepare("INSERT INTO case_notes (case_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'case_reopened', ?, 1, NOW())")
-           ->execute([$caseId, $user['id'], "Case Reopened upon Appeal: " . $counselorResponse]);
+           ->execute([$caseId, $user['id'], encryptSensitive("Case Reopened upon Appeal: " . $counselorResponse)]);
         
         // Notify student that their appeal has been accepted and case is reopened
         if ($cRow && !empty($cRow['student_id'])) {
@@ -68,14 +68,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
     exit;
 }
 
-// Fetch follow-ups
+// Fetch follow-ups (decrypt encrypted statement & appeal explanation)
 $stmt = $db->prepare("SELECT c.*, u.first_name, u.last_name, u.grade_section 
                       FROM cases c 
                       LEFT JOIN users u ON c.student_id = u.id 
-                      WHERE c.is_follow_up=1 
+                      WHERE c.deleted_at IS NULL AND c.is_follow_up=1 
                       ORDER BY c.follow_up_date ASC");
 $stmt->execute();
-$followups = $stmt->fetchAll();
+$followups = array_map(fn($f) => decryptRowFields($f, ['description', 'follow_up_msg', 'resolution']), $stmt->fetchAll());
 
 ob_start();
 ?>

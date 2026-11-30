@@ -55,6 +55,9 @@ try {
         jsonOut(['success' => false, 'message' => 'Counseling session not found.'], 404);
     }
 
+    $session = decryptRowFields($session, ['notes', 'recommendations', 'case_description', 'resolution']);
+    logAuditEvent($db, $user, 'VIEW_SESSION_NOTES', !empty($session['case_id']) ? 'case' : 'referral', (int)(!empty($session['case_id']) ? $session['case_id'] : $session['referral_id']), (string)($session['case_number'] ?? ''), 'Accessed counseling session dossier & encrypted notes.');
+
     // Decode evidence files if JSON string
     $evidence = [];
     if (!empty($session['evidence_files'])) {
@@ -64,16 +67,16 @@ try {
     }
     $session['parsed_evidence'] = is_array($evidence) ? $evidence : [];
 
-    // Fetch case or referral notes
+    // Fetch case or referral notes (decrypted transparently)
     $notes = [];
     if (!empty($session['case_id'])) {
         $notesStmt = $db->prepare("SELECT cn.*, CONCAT(u.first_name, ' ', u.last_name) AS author_name, u.role AS author_role
             FROM case_notes cn
             LEFT JOIN users u ON cn.author_id = u.id
-            WHERE cn.case_id = ?
+            WHERE cn.case_id = ? AND cn.deleted_at IS NULL
             ORDER BY cn.created_at ASC");
         $notesStmt->execute([$session['case_id']]);
-        $notes = $notesStmt->fetchAll();
+        $notes = array_map(fn($n) => decryptRowFields($n, ['content']), $notesStmt->fetchAll());
     } elseif (!empty($session['referral_id'])) {
         ensureReferralNotesTable($db);
         $notesStmt = $db->prepare("SELECT rn.*, CONCAT(u.first_name, ' ', u.last_name) AS author_name, u.role AS author_role
@@ -82,26 +85,26 @@ try {
             WHERE rn.referral_id = ?
             ORDER BY rn.created_at ASC");
         $notesStmt->execute([$session['referral_id']]);
-        $notes = $notesStmt->fetchAll();
+        $notes = array_map(fn($n) => decryptRowFields($n, ['content']), $notesStmt->fetchAll());
     }
 
     // Fetch all sessions associated with this case or referral
     if (!empty($session['case_id'])) {
         $allSessionsStmt = $db->prepare("SELECT id, session_date, status, session_type, location, meeting_link, notes, started_at, ended_at
             FROM counseling_sessions
-            WHERE case_id = ?
+            WHERE case_id = ? AND deleted_at IS NULL
             ORDER BY session_date ASC");
         $allSessionsStmt->execute([$session['case_id']]);
     } elseif (!empty($session['referral_id'])) {
         $allSessionsStmt = $db->prepare("SELECT id, session_date, status, session_type, location, meeting_link, notes, started_at, ended_at
             FROM counseling_sessions
-            WHERE referral_id = ?
+            WHERE referral_id = ? AND deleted_at IS NULL
             ORDER BY session_date ASC");
         $allSessionsStmt->execute([$session['referral_id']]);
     } else {
         $allSessionsStmt = null;
     }
-    $allSessions = $allSessionsStmt ? $allSessionsStmt->fetchAll() : [];
+    $allSessions = $allSessionsStmt ? array_map(fn($s) => decryptRowFields($s, ['notes']), $allSessionsStmt->fetchAll()) : [];
 
     jsonOut([
         'success'      => true,

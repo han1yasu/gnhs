@@ -9,6 +9,7 @@ if (!$id) jsonOut(['success'=>false,'message'=>'Case ID required.']);
 try {
     $db = getDB();
     ensureExternalReferralsTable($db);
+    ensureCapstoneSecurityTables($db);
     $stmt = $db->prepare("SELECT c.*,
         CASE WHEN c.is_anonymous=1 THEN 'Anonymous Student' ELSE CONCAT(s.first_name,' ',s.last_name) END AS student_name,
         CASE WHEN c.is_anonymous=1 THEN '—' ELSE s.grade_section END AS grade_section,
@@ -17,10 +18,19 @@ try {
         FROM cases c
         LEFT JOIN users s ON c.student_id=s.id
         LEFT JOIN users a ON c.assigned_to=a.id
-        WHERE c.id=?");
+        WHERE c.id=? AND c.deleted_at IS NULL");
     $stmt->execute([$id]);
     $case = $stmt->fetch();
     if (!$case) jsonOut(['success'=>false,'message'=>'Case not found.']);
+
+    // Decrypt sensitive AES-256 encrypted fields transparently
+    $case = decryptRowFields($case, ['description', 'resolution', 'follow_up_msg', 'guidance_recommendations', 'reopen_reason']);
+    $case['sentiment_flags_list'] = !empty($case['sentiment_flags']) ? (json_decode((string)$case['sentiment_flags'], true) ?: []) : [];
+
+    // Action-Level Audit Trail (Item 6): record who viewed which case profile and when
+    if (!empty($_SESSION['user'])) {
+        logAuditEvent($db, $_SESSION['user'], 'VIEW_CASE_PROFILE', 'case', (int)$case['id'], (string)$case['case_number'], 'Viewed case profile (' . ($case['student_name'] ?: 'Student') . ')');
+    }
 
     // Access control and privacy masking
     if (!empty($_SESSION['user'])) {
@@ -45,14 +55,17 @@ try {
     $visFilter = empty($_SESSION['user']) || $_SESSION['user']['role']==='student' ? 'AND cn.is_visible_to_student=1' : '';
     $nStmt = $db->prepare("SELECT cn.*,CONCAT(u.first_name,' ',u.last_name) AS author_name, u.role AS author_role
         FROM case_notes cn JOIN users u ON cn.author_id=u.id
-        WHERE cn.case_id=? $visFilter ORDER BY cn.created_at ASC");
+        WHERE cn.case_id=? AND cn.deleted_at IS NULL $visFilter ORDER BY cn.created_at ASC");
     $nStmt->execute([$id]);
-    $notes = $nStmt->fetchAll();
+    $notes = array_map(fn($n) => decryptRowFields($n, ['content']), $nStmt->fetchAll());
 
     // Session (active or most recent completed session for archived recommendations)
-    $sStmt = $db->prepare("SELECT * FROM counseling_sessions WHERE case_id=? ORDER BY (status IN ('in_progress','scheduled','ongoing')) DESC, session_date DESC, id DESC LIMIT 1");
+    $sStmt = $db->prepare("SELECT * FROM counseling_sessions WHERE case_id=? AND deleted_at IS NULL ORDER BY (status IN ('in_progress','scheduled','ongoing')) DESC, session_date DESC, id DESC LIMIT 1");
     $sStmt->execute([$id]);
     $session = $sStmt->fetch();
+    if ($session) {
+        $session = decryptRowFields($session, ['notes', 'recommendations']);
+    }
     if (empty(trim((string)($case['guidance_recommendations'] ?? ''))) && $session && !empty(trim((string)($session['recommendations'] ?? '')))) {
         $case['guidance_recommendations'] = $session['recommendations'];
     }

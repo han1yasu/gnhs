@@ -10,9 +10,9 @@ $filterUrgency = $_GET['urgency'] ?? '';
 $search        = trim($_GET['q']  ?? '');
 
 if ($filterStatus) {
-    $where = "WHERE r.teacher_id=$uid AND r.status='".addslashes($filterStatus)."'";
+    $where = "WHERE r.deleted_at IS NULL AND r.teacher_id=$uid AND r.status='".addslashes($filterStatus)."'";
 } else {
-    $where = "WHERE r.teacher_id=$uid AND r.status NOT IN ('resolved','closed')";
+    $where = "WHERE r.deleted_at IS NULL AND r.teacher_id=$uid AND r.status NOT IN ('resolved','closed')";
 }
 
 if ($filterUrgency) $where .= " AND r.urgency='".addslashes($filterUrgency)."'";

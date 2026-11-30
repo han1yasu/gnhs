@@ -52,6 +52,7 @@ try {
         $_SESSION['user'] = $_SESSION['pending_user'];
         $_SESSION['last_activity'] = time();
         unset($_SESSION['pending_user']);
+        logAuditEvent($db, $_SESSION['user'], 'LOGIN_SUCCESS_2FA', 'user', (int)$userId, (string)($_SESSION['user']['id_number'] ?? ''), 'User verified TOTP 2FA and signed in.');
         
         $role = $_SESSION['user']['role'];
         $redirectMap = [

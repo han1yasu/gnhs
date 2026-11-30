@@ -9,7 +9,7 @@ $filterType    = trim($_GET['type']     ?? '');
 $filterUrgency = trim($_GET['urgency']  ?? '');
 $filterTeacher = (int)($_GET['teacher'] ?? 0);
 
-$where = "WHERE r.status IN ('resolved','closed')";
+$where = "WHERE r.deleted_at IS NULL AND r.status IN ('resolved','closed')";
 if ($filterType)    $where .= " AND r.concern_type='".addslashes($filterType)."'";
 if ($filterUrgency) $where .= " AND r.urgency='".addslashes($filterUrgency)."'";
 if ($filterTeacher) $where .= " AND r.teacher_id=" . $filterTeacher;

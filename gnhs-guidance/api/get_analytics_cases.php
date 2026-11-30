@@ -54,6 +54,7 @@ try {
         }
     }
 
+    $where[] = "c.deleted_at IS NULL";
     $whereSql = !empty($where) ? "WHERE " . implode(" AND ", $where) : "";
 
     $sql = "
@@ -86,7 +87,7 @@ try {
             'priority'       => $r['priority'],
             'status'         => $r['status'],
             'subject'        => $r['subject'],
-            'description'    => $r['description'],
+            'description'    => decryptSensitive((string)($r['description'] ?? '')),
             'ai_summary'     => $r['ai_summary'],
             'submitted_at'   => $r['submitted_at'],
             'formatted_date' => date('M j, Y g:i A', strtotime($r['submitted_at'])),

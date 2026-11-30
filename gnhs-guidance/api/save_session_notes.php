@@ -30,31 +30,32 @@ try {
 
     if ($sessionId) {
         $db->prepare("UPDATE counseling_sessions SET notes = ? WHERE id = ?")
-           ->execute([$sessionNotes, $sessionId]);
+           ->execute([encryptSensitive($sessionNotes), $sessionId]);
     }
 
     // Save timestamped note entry to case_notes (for cases) or referral_notes (for teacher referrals)
     if ($newNoteEntry) {
+        $encEntry = encryptSensitive($newNoteEntry);
         if ($caseId > 0) {
             $db->prepare("INSERT INTO case_notes (case_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'session_note', ?, 0, NOW())")
-               ->execute([$caseId, $user['id'], $newNoteEntry]);
+               ->execute([$caseId, $user['id'], $encEntry]);
         } elseif ($referralId > 0) {
             ensureReferralNotesTable($db);
             $db->prepare("INSERT INTO referral_notes (referral_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'session_note', ?, 0, NOW())")
-               ->execute([$referralId, $user['id'], $newNoteEntry]);
+               ->execute([$referralId, $user['id'], $encEntry]);
         }
     }
 
-    // Retrieve fresh notes list for this case or referral
+    // Retrieve fresh notes list for this case or referral (decrypted transparently)
     $freshNotes = [];
     if ($caseId > 0) {
         $notesStmt = $db->prepare("SELECT cn.*, CONCAT(u.first_name, ' ', u.last_name) AS author_name, u.role AS author_role
             FROM case_notes cn
             LEFT JOIN users u ON cn.author_id = u.id
-            WHERE cn.case_id = ?
+            WHERE cn.case_id = ? AND cn.deleted_at IS NULL
             ORDER BY cn.created_at ASC");
         $notesStmt->execute([$caseId]);
-        $freshNotes = $notesStmt->fetchAll();
+        $freshNotes = array_map(fn($n) => decryptRowFields($n, ['content']), $notesStmt->fetchAll());
     } elseif ($referralId > 0) {
         ensureReferralNotesTable($db);
         $notesStmt = $db->prepare("SELECT rn.*, CONCAT(u.first_name, ' ', u.last_name) AS author_name, u.role AS author_role
@@ -63,8 +64,10 @@ try {
             WHERE rn.referral_id = ?
             ORDER BY rn.created_at ASC");
         $notesStmt->execute([$referralId]);
-        $freshNotes = $notesStmt->fetchAll();
+        $freshNotes = array_map(fn($n) => decryptRowFields($n, ['content']), $notesStmt->fetchAll());
     }
+
+    logAuditEvent($db, $user, 'SAVE_COUNSELING_NOTES', $caseId > 0 ? 'case' : 'referral', $caseId ?: $referralId, '', 'Saved AES-256 encrypted counseling notes.');
 
     jsonOut([
         'success'   => true,

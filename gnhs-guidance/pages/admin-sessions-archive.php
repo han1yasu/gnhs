@@ -76,6 +76,7 @@ $countWithSanctions = (int)$db->query("SELECT COUNT(DISTINCT cs.id) FROM counsel
 
 $rows = '';
 foreach ($sessions as $s) {
+    $s = decryptRowFields($s, ['resolution']);
     $dt = new DateTime($s['session_date']);
     $endedDisplay = '—';
     if (!empty($s['ended_at'])) {

@@ -64,9 +64,9 @@ try {
 
         $guidanceRec = trim($raw['guidance_recommendations'] ?? '');
 
-        // Update cases table
+        // Update cases table (encrypt sensitive resolution & recommendations at rest)
         $updates = ['status=?', 'resolution=?', 'guidance_recommendations=?', 'resolution_process=?', 'sanctions=?', 'resolved_at=NOW()', 'updated_at=NOW()'];
-        $params  = ['resolved', $resolution, $guidanceRec ?: null, $resolutionProcess, $sanctions ?: null];
+        $params  = ['resolved', encryptSensitive($resolution), $guidanceRec ? encryptSensitive($guidanceRec) : null, $resolutionProcess, $sanctions ?: null];
         if ($priority) {
             $updates[] = 'priority=?';
             $params[]  = $priority;
@@ -77,16 +77,18 @@ try {
         // Conclude and archive any open counseling sessions for this case
         if ($completeSessions || stripos($resolutionProcess, 'counseling') !== false) {
             $completionNote = "Session concluded upon case resolution via {$resolutionProcess}.";
+            $encCompletionNote = encryptSensitive($completionNote);
+            $encRec = $guidanceRec ? encryptSensitive($guidanceRec) : null;
             $db->prepare("UPDATE counseling_sessions 
                 SET status = 'completed', 
                     ended_at = NOW(), 
                     recommendations = CASE WHEN recommendations IS NULL OR recommendations = '' THEN ? ELSE recommendations END,
-                    notes = CASE WHEN notes IS NULL OR notes = '' THEN ? ELSE CONCAT(notes, '\n\n', ?) END 
+                    notes = CASE WHEN notes IS NULL OR notes = '' THEN ? ELSE ? END 
                 WHERE case_id = ? AND status IN ('scheduled', 'in_progress', 'ongoing')")
-               ->execute([$guidanceRec ?: null, $completionNote, $completionNote, $caseId]);
+               ->execute([$encRec, $encCompletionNote, $encCompletionNote, $caseId]);
         }
 
-        // Add resolution record in case_notes
+        // Add resolution record in case_notes (AES-256 encrypted)
         $noteLog = "Case officially RESOLVED by Counselor {$counselorName}.\n\n• Guidance Settlement Process: {$resolutionProcess}\n• Resolution Summary:\n{$resolution}";
         if ($sanctions) {
             $noteLog .= "\n\n• Regulated School Rule Sanction / Action Imposed:\n{$sanctions}";
@@ -95,7 +97,24 @@ try {
             $noteLog .= "\n\n• Guidance Recommendations:\n{$guidanceRec}";
         }
         $db->prepare("INSERT INTO case_notes (case_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'resolution', ?, 1, NOW())")
-           ->execute([$caseId, $user['id'], $noteLog]);
+           ->execute([$caseId, $user['id'], encryptSensitive($noteLog)]);
+
+        logAuditEvent($db, $user, 'RESOLVE_CASE', 'case', $caseId, (string)$caseNumber, "Resolved via {$resolutionProcess}");
+
+        // Item 8: Referrer Feedback Loop (notify referring teachers on Resolved WITHOUT confidential notes)
+        if ($studentId && empty($caseData['is_anonymous']) && empty($caseData['is_against_adviser'])) {
+            try {
+                $refTeachers = $db->prepare("SELECT DISTINCT teacher_id, ref_number, student_name FROM referrals WHERE student_id = ? AND COALESCE(deleted_at, '') = ''");
+                $refTeachers->execute([$studentId]);
+                foreach ($refTeachers->fetchAll(PDO::FETCH_ASSOC) as $rt) {
+                    if (!empty($rt['teacher_id'])) {
+                        $tMsg = "Your referred student {$rt['student_name']} ({$rt['ref_number']}) has reached RESOLVED status under Guidance Office support. Confidential counseling notes remain protected under school privacy policy.";
+                        $db->prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, ?, ?, 'referral', 0, NOW())")
+                           ->execute([(int)$rt['teacher_id'], "Referrer Update ({$rt['ref_number']}): Resolved", $tMsg]);
+                    }
+                }
+            } catch (Exception $e) {}
+        }
 
         // Send student notification
         if ($studentId) {
@@ -142,7 +161,24 @@ try {
 
     if ($isReopening) {
         $db->prepare("INSERT INTO case_notes (case_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'case_reopened', ?, 1, NOW())")
-           ->execute([$caseId, $user['id'], "Case Reopened by Counselor {$counselorName}: " . $reopenReason]);
+           ->execute([$caseId, $user['id'], encryptSensitive("Case Reopened by Counselor {$counselorName}: " . $reopenReason)]);
+    }
+
+    logAuditEvent($db, $user, 'UPDATE_CASE_STATUS', 'case', $caseId, (string)$caseNumber, "Updated status to {$status}" . ($priority ? " / priority {$priority}" : ''));
+
+    // Item 8: Referrer Feedback Loop (notify referring teachers on Ongoing WITHOUT confidential notes)
+    if ($studentId && $status === 'ongoing' && empty($caseData['is_anonymous']) && empty($caseData['is_against_adviser'])) {
+        try {
+            $refTeachers = $db->prepare("SELECT DISTINCT teacher_id, ref_number, student_name FROM referrals WHERE student_id = ? AND deleted_at IS NULL");
+            $refTeachers->execute([$studentId]);
+            foreach ($refTeachers->fetchAll(PDO::FETCH_ASSOC) as $rt) {
+                if (!empty($rt['teacher_id'])) {
+                    $tMsg = "Guidance counseling intervention for your referred student {$rt['student_name']} ({$rt['ref_number']}) is now ONGOING. Confidential counseling notes remain protected.";
+                    $db->prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, ?, ?, 'referral', 0, NOW())")
+                       ->execute([(int)$rt['teacher_id'], "Referrer Update ({$rt['ref_number']}): Ongoing", $tMsg]);
+                }
+            }
+        } catch (Exception $e) {}
     }
 
     $statusLabels = [

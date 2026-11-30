@@ -36,11 +36,13 @@ try {
            ->execute([$status, $reopenReason, $id]);
         try {
             $db->prepare("INSERT INTO referral_notes (referral_id, author_id, note_type, content, is_visible_to_student, created_at) VALUES (?, ?, 'referral_reopened', ?, 1, NOW())")
-               ->execute([$id, $user['id'], "Referral Reopened by Guidance: " . $reopenReason]);
+               ->execute([$id, $user['id'], encryptSensitive("Referral Reopened by Guidance: " . $reopenReason)]);
         } catch (Exception $ne) {}
     } else {
         $db->prepare("UPDATE referrals SET status=? WHERE id=?")->execute([$status, $id]);
     }
+
+    logAuditEvent($db, $user, $isReopening ? 'REOPEN_REFERRAL' : 'UPDATE_REFERRAL_STATUS', 'referral', $id, (string)$ref['ref_number'], "Updated referral status to {$status}");
 
     // Send notification to referring teacher
     try {
@@ -49,10 +51,10 @@ try {
         if (!empty($ref['teacher_id'])) {
             if ($isReopening) {
                 $notifTitle = "Referral #{$ref['ref_number']} Reopened";
-                $notifMsg = "Referral #{$ref['ref_number']} for {$ref['student_name']} has been reopened to {$formattedStatus} by {$counselorName}.\n\nReason: {$reopenReason}";
+                $notifMsg = "Referral #{$ref['ref_number']} for {$ref['student_name']} has been reopened to {$formattedStatus} by {$counselorName}. Confidential counseling details remain private.";
             } else {
-                $notifTitle = ($status === 'resolved') ? 'Referral Archived / Resolved' : 'Referral Status Updated';
-                $notifMsg = "Referral #{$ref['ref_number']} for {$ref['student_name']} has been updated to {$formattedStatus} by Guidance.";
+                $notifTitle = ($status === 'resolved') ? "Referral #{$ref['ref_number']} Resolved" : "Referral #{$ref['ref_number']} Status: {$formattedStatus}";
+                $notifMsg = "Your referral #{$ref['ref_number']} for {$ref['student_name']} has been updated to {$formattedStatus} by the Guidance Office. (Confidential counseling notes remain protected.)";
             }
             $db->prepare("INSERT INTO notifications (user_id, title, message, type) VALUES (?, ?, ?, 'referral')")
                ->execute([$ref['teacher_id'], $notifTitle, $notifMsg]);

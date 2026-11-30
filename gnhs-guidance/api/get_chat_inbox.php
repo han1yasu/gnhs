@@ -67,7 +67,7 @@ if ($isCounselor) {
     $stmt->execute($params);
 }
 
-$inbox = $stmt->fetchAll(PDO::FETCH_ASSOC);
+$inbox = array_map(fn($row) => decryptRowFields($row, ['description']), $stmt->fetchAll(PDO::FETCH_ASSOC));
 
 header('Content-Type: application/json');
 header('Cache-Control: no-cache, no-store, must-revalidate');

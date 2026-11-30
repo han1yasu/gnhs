@@ -79,13 +79,17 @@ try {
         $stmt = $db->prepare("INSERT INTO referrals (ref_number,teacher_id,student_name,grade_section,concern_type,urgency,observations,ai_summary) VALUES (?,?,?,?,?,?,?,?)");
         $stmt->execute([$refNum,$user['id'],$studentName,$gradeSection,$concernType,$urgency,$observations,$aiSummary ?: null]);
     }
+    $newRefId = (int)$db->lastInsertId();
 
-    // Notify admins
-    $admins = $db->query("SELECT id FROM users WHERE role IN ('admin','super_admin')")->fetchAll();
+    // Notify admins (flag urgent urgency for immediate browser push alerts)
+    $admins = $db->query("SELECT id FROM users WHERE role IN ('admin','super_admin') AND COALESCE(is_active,1)=1")->fetchAll();
     $ns = $db->prepare("INSERT INTO notifications (user_id,title,message,type) VALUES (?,?,?,'referral')");
+    $isUrgentRef = (strtolower($urgency) === 'urgent');
+    $refAlertTitle = $isUrgentRef ? "URGENT REFERRAL ALERT: $refNum" : "New Referral: $refNum";
     foreach ($admins as $a) {
-        $ns->execute([$a['id'],"New Referral: $refNum","Teacher {$user['first_name']} {$user['last_name']} submitted a ".strtoupper($urgency)." urgency referral."]);
+        $ns->execute([$a['id'],$refAlertTitle,"Teacher {$user['first_name']} {$user['last_name']} submitted a ".strtoupper($urgency)." urgency referral."]);
     }
+    logAuditEvent($db, $user, 'SUBMIT_REFERRAL', 'referral', $newRefId, (string)$refNum, "Urgency: {$urgency}; Type: {$concernType}");
 
     // Notify student that they have been referred to guidance
     if ($studentId) {

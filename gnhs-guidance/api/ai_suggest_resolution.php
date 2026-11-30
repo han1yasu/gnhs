@@ -19,14 +19,14 @@ $db = getDB();
 if (empty($notes) && $sessionId > 0) {
     $sStmt = $db->prepare("SELECT notes FROM counseling_sessions WHERE id = ?");
     $sStmt->execute([$sessionId]);
-    $notes = trim($sStmt->fetchColumn() ?: '');
+    $notes = trim(decryptSensitive((string)($sStmt->fetchColumn() ?: '')));
 }
 
 if (empty($notes) && $caseId > 0) {
     // Check latest case_notes
     $cnStmt = $db->prepare("SELECT content FROM case_notes WHERE case_id = ? AND note_type IN ('session_notes', 'observation', 'general') ORDER BY id DESC LIMIT 1");
     $cnStmt->execute([$caseId]);
-    $notes = trim($cnStmt->fetchColumn() ?: '');
+    $notes = trim(decryptSensitive((string)($cnStmt->fetchColumn() ?: '')));
 }
 
 // CRITICAL: Can only be done after the guidance admin puts some observation on students actions in the interview
@@ -64,7 +64,7 @@ if ($caseId > 0) {
 
 $concernType = $caseData['concern_type'] ?? 'general';
 $subject     = $caseData['subject'] ?? 'Counseling Session';
-$description = $caseData['description'] ?? '';
+$description = decryptSensitive((string)($caseData['description'] ?? ''));
 $studentName = $caseData['student_name'] ?? 'Student';
 
 $suggestion = generateResolutionSuggestion($concernType, $subject, $description, $notes, $studentName);

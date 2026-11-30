@@ -45,6 +45,7 @@ if (!$concernType || !$subject || !$description) {
 }
 
 require_once __DIR__ . '/../includes/summarizer.php';
+require_once __DIR__ . '/../includes/reach_analyzer.php';
 
 // Validate description quality: min 100 chars, max 400 words, spam/gibberish detection
 $quality = validateContentQuality($description, 100, 400);
@@ -192,15 +193,25 @@ $evidenceJson = !empty($evidenceFiles) ? json_encode($evidenceFiles, JSON_UNESCA
 
 try {
     $db        = getDB();
+    ensureCapstoneSecurityTables($db);
     $caseNum   = generateCaseNumber();
     $anonToken = $isAnon ? bin2hex(random_bytes(24)) : null;
+
+    // Advanced Sentiment Analysis (Item 4): detects distress/self-harm/anger regardless of chosen category
+    $sentiment = analyzeStudentSentiment($subject, $description, $concernType);
+    $sentimentLabel = $sentiment['sentiment_label'] ?? 'Moderate Concern';
+    $sentimentScore = (int)($sentiment['sentiment_score'] ?? 25);
+    $sentimentFlagsJson = !empty($sentiment['flags']) ? json_encode($sentiment['flags']) : null;
+    if (!empty($sentiment['auto_escalate_urgent'])) {
+        $priority = 'high';
+    }
 
     // Generate summary via Gemini AI or intelligent guidance extractor
     $aiSummary = generateCaseSummary($concernType, $subject, $description, $priority);
 
-    // Get counselor to assign (prefer Guidance Counselor tier first)
-    $counselor  = $db->query("SELECT id FROM users WHERE role IN ('admin','super_admin') AND COALESCE(is_active,1)=1 ORDER BY FIELD(role, 'admin', 'super_admin') LIMIT 1")->fetch();
-    $assignedTo = $counselor ? $counselor['id'] : null;
+    // Counselor Workload Balancing Algorithm (Item 5): auto-assign to counselor with fewest Active/Ongoing cases
+    $workloads  = getCounselorWorkloadList($db);
+    $assignedTo = !empty($workloads) ? (int)$workloads[0]['id'] : null;
 
     // Auto-flag is_against_adviser if text references teacher/adviser/instructor
     if (stripos($concernType, 'teacher') !== false || stripos($concernType, 'adviser') !== false ||
@@ -210,24 +221,33 @@ try {
         $isAgainstAdviser = 1;
     }
 
+    // Encrypt student personal statement at rest using AES-256-GCM (Item 1)
+    $encryptedDescription = encryptSensitive($description);
+
     $stmt = $db->prepare("INSERT INTO cases
-        (case_number,student_id,is_anonymous,anon_token,concern_type,subject,description,ai_summary,priority,status,incident_date,preferred_contact,witnesses,evidence_files,assigned_to,is_peer_report,reported_student_name,reported_student_grade,is_against_adviser,reported_teacher_name)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+        (case_number,student_id,is_anonymous,anon_token,concern_type,subject,description,ai_summary,priority,status,incident_date,preferred_contact,witnesses,evidence_files,assigned_to,is_peer_report,reported_student_name,reported_student_grade,is_against_adviser,reported_teacher_name,sentiment_label,sentiment_score,sentiment_flags)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
     $stmt->execute([
         $caseNum, $studentId, (int)$isAnon, $anonToken,
-        $concernType, $subject, $description, $aiSummary ?: null,
+        $concernType, $subject, $encryptedDescription, $aiSummary ?: null,
         $priority, 'pending', $incidentDate ?: null, $contact,
         $witnesses ?: null, $evidenceJson, $assignedTo,
         $isPeerReport, $reportedStudentName ?: null, $reportedStudentGrade ?: null,
-        $isAgainstAdviser, $reportedTeacherName ?: null
+        $isAgainstAdviser, $reportedTeacherName ?: null,
+        $sentimentLabel, $sentimentScore, $sentimentFlagsJson
     ]);
     $caseId = $db->lastInsertId();
 
-    // Notify counselor
+    logAuditEvent($db, $_SESSION['user'] ?? ['id' => $studentId, 'role' => 'student'], 'SUBMIT_CASE', 'case', $caseId, $caseNum, "Priority: {$priority}; Sentiment: {$sentimentLabel} ({$sentimentScore}%)");
+
+    // Notify counselor (flag URGENT/SEVERE immediately for Browser Push Notification listener)
     if ($assignedTo) {
         $peerTitle = $isPeerReport ? "Peer Report " : "";
-        $counselorNotifTitle = "New " . ($isAnon ? "Anonymous " : "") . $peerTitle . "Case: $caseNum";
+        $isUrgentAlert = ($priority === 'high' || !empty($sentiment['auto_escalate_urgent']));
+        $urgentPrefix = $isUrgentAlert ? "URGENT SEVERE ALERT — " : "New ";
+        $counselorNotifTitle = $urgentPrefix . ($isAnon ? "Anonymous " : "") . $peerTitle . "Case: $caseNum";
         $extraDetails = [];
+        if ($isUrgentAlert) $extraDetails[] = "Sentiment Flag: {$sentimentLabel}";
         if ($isPeerReport && $reportedStudentName) $extraDetails[] = "Reported for: $reportedStudentName";
         if (!empty($evidenceFiles)) $extraDetails[] = count($evidenceFiles) . ' media evidence file(s)';
         if (!empty($witnesses)) $extraDetails[] = 'witness information';

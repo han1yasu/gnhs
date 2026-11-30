@@ -10,10 +10,10 @@ $filterUrgency = $_GET['urgency'] ?? '';
 $search        = trim($_GET['q']  ?? '');
 
 if ($filterStatus) {
-    $where = "WHERE r.status='".addslashes($filterStatus)."'";
+    $where = "WHERE r.deleted_at IS NULL AND r.status='".addslashes($filterStatus)."'";
 } else {
-    // Default to active referrals (Pending and Under Review)
-    $where = "WHERE r.status NOT IN ('resolved','closed')";
+    // Default to active referrals (Pending and Ongoing)
+    $where = "WHERE r.deleted_at IS NULL AND r.status NOT IN ('resolved','closed')";
 }
 
 if ($filterUrgency) $where .= " AND r.urgency='".addslashes($filterUrgency)."'";

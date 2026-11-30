@@ -3,32 +3,47 @@ require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/layout.php';
 $user = requireLogin('student');
 $todayDate = date('Y-m-d');
+$stuUid = (int)($user['id'] ?? 0);
 
 $content = <<<HTML
 <div class="form-layout">
   <div>
     <div class="content-card">
-      <div class="card-header"><h3><i class="fas fa-file-medical"></i> Submit a Concern</h3></div>
+      <div class="card-header" style="flex-wrap:wrap;gap:10px">
+        <h3 id="lblHeaderTitle"><i class="fas fa-file-medical"></i> Submit a Concern</h3>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span id="draftSaveStatus" style="font-size:11.5px;font-weight:700;color:#15803d;background:#dcfce7;border:1px solid #86efac;padding:4px 10px;border-radius:999px;display:inline-flex;align-items:center;gap:5px">
+            <i class="fas fa-cloud-check"></i> <span id="draftStatusText">Auto-Save Ready</span>
+          </span>
+          <button type="button" id="btnClearDraft" onclick="clearConcernDraft(true)" class="btn-sm-outline" style="display:none;font-size:11.5px;padding:4px 10px" title="Discard saved draft">
+            <i class="fas fa-eraser"></i> Clear Draft
+          </button>
+          <div style="display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--bg2)" role="group" aria-label="Language toggle">
+            <button type="button" id="langBtnEn" onclick="setSubmitLanguage('en')" style="border:none;padding:5px 10px;font-size:11.5px;font-weight:800;cursor:pointer;background:var(--maroon);color:#fff">EN</button>
+            <button type="button" id="langBtnTl" onclick="setSubmitLanguage('tl')" style="border:none;padding:5px 10px;font-size:11.5px;font-weight:800;cursor:pointer;background:transparent;color:var(--text-2)">Tagalog</button>
+          </div>
+        </div>
+      </div>
       <div id="submitMsg" style="display:none"></div>
 
       <!-- Report Scope / Target: Personal vs For Other Student -->
       <div class="form-group" style="background:var(--bg2);padding:14px 16px;border-radius:10px;border:1px solid var(--border);margin-bottom:18px">
         <label style="font-weight:700;font-size:13px;color:var(--text);margin-bottom:8px;display:block">
-          <i class="fas fa-user-check" style="color:var(--maroon);margin-right:6px"></i> Who are you submitting this concern for? <span class="req">*</span>
+          <i class="fas fa-user-check" style="color:var(--maroon);margin-right:6px"></i> <span id="lblWhoFor">Who are you submitting this concern for?</span> <span class="req">*</span>
         </label>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-          <label class="report-scope-card" id="scopeCardSelf" style="cursor:pointer;display:flex;align-items:flex-start;gap:10px;padding:12px;border-radius:8px;border:1.5px solid var(--maroon);background:#fff;transition:.2s">
+          <label class="report-scope-card" id="scopeCardSelf" style="cursor:pointer;display:flex;align-items:flex-start;gap:10px;padding:12px;border-radius:8px;border:1.5px solid var(--maroon);background:var(--card-bg,#fff);transition:.2s">
             <input type="radio" name="reportScope" value="self" checked onchange="toggleReportScope('self')" style="margin-top:3px;accent-color:var(--maroon)"/>
             <div>
-              <strong style="display:block;font-size:13px;color:var(--maroon)"><i class="fas fa-user"></i> Personal Concern</strong>
-              <span style="font-size:11.5px;color:var(--text-2);line-height:1.3;display:block">I am directly affected by this issue.</span>
+              <strong id="lblScopeSelfTitle" style="display:block;font-size:13px;color:var(--maroon)"><i class="fas fa-user"></i> Personal Concern</strong>
+              <span id="lblScopeSelfDesc" style="font-size:11.5px;color:var(--text-2);line-height:1.3;display:block">I am directly affected by this issue.</span>
             </div>
           </label>
           <label class="report-scope-card" id="scopeCardOther" style="cursor:pointer;display:flex;align-items:flex-start;gap:10px;padding:12px;border-radius:8px;border:1.5px solid var(--border);background:var(--bg);transition:.2s">
             <input type="radio" name="reportScope" value="other" onchange="toggleReportScope('other')" style="margin-top:3px;accent-color:var(--maroon)"/>
             <div>
-              <strong style="display:block;font-size:13px;color:var(--text)"><i class="fas fa-hand-holding-heart"></i> Another Student</strong>
-              <span style="font-size:11.5px;color:var(--text-2);line-height:1.3;display:block">I am reporting for someone who needs help.</span>
+              <strong id="lblScopeOtherTitle" style="display:block;font-size:13px;color:var(--text)"><i class="fas fa-hand-holding-heart"></i> Another Student</strong>
+              <span id="lblScopeOtherDesc" style="font-size:11.5px;color:var(--text-2);line-height:1.3;display:block">I am reporting for someone who needs help.</span>
             </div>
           </label>
         </div>
@@ -62,7 +77,7 @@ $content = <<<HTML
       </div>
 
       <div class="form-group">
-        <label>Type of Concern <span class="req">*</span></label>
+        <label><span id="lblConcernType">Type of Concern</span> <span class="req">*</span></label>
         <div class="select-wrap"><i class="fas fa-tag"></i>
           <select id="concernType" onchange="onConcernTypeChange(this.value)">
             <option value="">Select Concern Type</option>
@@ -78,7 +93,7 @@ $content = <<<HTML
       </div>
 
       <div class="form-group" id="otherConcernGroup" style="display:none">
-        <label>Please Specify <span class="req">*</span></label>
+        <label><span id="lblOtherSpecify">Please Specify</span> <span class="req">*</span></label>
         <div class="input-wrap"><i class="fas fa-edit"></i><input type="text" id="otherConcern" placeholder="Specify your concern type"/></div>
       </div>
 
@@ -86,7 +101,7 @@ $content = <<<HTML
       <div class="form-group" style="background:var(--bg2);padding:14px 16px;border-radius:10px;border:1px solid var(--border);margin-bottom:18px">
         <label style="font-weight:700;font-size:13px;color:var(--text);display:flex;align-items:center;gap:10px;cursor:pointer;margin:0">
           <input type="checkbox" id="chkTeacherConcern" onchange="toggleTeacherConcern(this.checked)" style="accent-color:var(--maroon);width:16px;height:16px;cursor:pointer"/>
-          <span><i class="fas fa-user-shield" style="color:var(--maroon)"></i> This concern involves my Class Adviser or a Subject Teacher</span>
+          <span><i class="fas fa-user-shield" style="color:var(--maroon)"></i> <span id="lblTeacherChk">This concern involves my Class Adviser or a Subject Teacher</span></span>
         </label>
         <div id="teacherConcernWrap" style="display:none;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border)">
           <div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;color:#9f1239">
@@ -109,17 +124,17 @@ $content = <<<HTML
       </div>
 
       <div class="form-group">
-        <label>Subject / Title <span class="req">*</span></label>
+        <label><span id="lblSubject">Subject / Title</span> <span class="req">*</span></label>
         <div class="input-wrap"><i class="fas fa-heading"></i><input type="text" id="subject" placeholder="Brief title of your concern"/></div>
       </div>
 
       <div class="form-group">
-        <label>Incident Date <span class="opt-tag">(Cannot be future date)</span></label>
+        <label><span id="lblIncidentDate">Incident Date</span> <span class="opt-tag" id="lblIncidentHint">(Cannot be future date)</span></label>
         <div class="input-wrap"><i class="fas fa-calendar"></i><input type="date" id="incidentDate" max="$todayDate"/></div>
       </div>
 
       <div class="form-group">
-        <label>Describe Your Concern <span class="req">*</span></label>
+        <label><span id="lblDescTitle">Describe Your Concern</span> <span class="req">*</span></label>
         <textarea id="description" rows="6" maxlength="4000" placeholder="Please describe your concern in detail (minimum 100 characters, max 400 words). Everything you share is confidential."></textarea>
         <div class="word-count-bar" style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;margin-top:7px;padding:4px 2px;position:static">
           <span id="wordCountNotice" style="color:var(--text-3)"><i class="fas fa-info-circle"></i> Minimum 100 characters required (<span id="charCountLive">0</span> / 100 chars)</span>
@@ -167,7 +182,7 @@ $content = <<<HTML
       </div>
 
       <div class="form-group">
-        <label>Priority Level</label>
+        <label id="lblPriority">Priority Level</label>
         <div class="prio-group">
           <div class="prio-opt low-opt" onclick="selectPrio(this,'low')"><i class="fas fa-circle"></i> Low</div>
           <div class="prio-opt med-opt selected" onclick="selectPrio(this,'medium')"><i class="fas fa-circle"></i> Medium</div>
@@ -176,7 +191,7 @@ $content = <<<HTML
       </div>
 
       <div class="form-group">
-        <label>Preferred Contact Method</label>
+        <label id="lblContactMethod">Preferred Contact Method</label>
         <div class="select-wrap"><i class="fas fa-comments"></i>
           <select id="preferredContact">
             <option value="in_person">In Person</option>
@@ -188,13 +203,13 @@ $content = <<<HTML
 
       <div class="form-group">
         <label class="checkbox-label" style="font-size:14px">
-          <input type="checkbox" id="isAnonymous"> Submit anonymously (your name will not be attached)
+          <input type="checkbox" id="isAnonymous"> <span id="lblAnonOpt">Submit anonymously (your name will not be attached)</span>
         </label>
       </div>
 
       <div class="form-actions">
-        <button class="btn-secondary" onclick="history.back()">Cancel</button>
-        <button class="btn-primary" id="submitBtn" onclick="submitConcern()"><i class="fas fa-paper-plane"></i> Submit Concern <span id="submitBtnEvidenceCount" style="display:none;font-size:12px;opacity:0.9;margin-left:4px"></span></button>
+        <button class="btn-secondary" id="btnCancelForm" onclick="history.back()">Cancel</button>
+        <button class="btn-primary" id="submitBtn" onclick="submitConcern()"><i class="fas fa-paper-plane"></i> <span id="lblSubmitBtnText">Submit Concern</span> <span id="submitBtnEvidenceCount" style="display:none;font-size:12px;opacity:0.9;margin-left:4px"></span></button>
       </div>
     </div>
   </div>
@@ -741,6 +756,7 @@ async function submitConcern() {
     const res = await response.json();
 
     if (res.success) {
+      clearConcernDraft(false);
       document.getElementById('successCaseNum').textContent = res.case_number;
       const viewCaseBtn = document.getElementById('successViewCaseBtn');
       if (viewCaseBtn && res.case_id) {
@@ -798,6 +814,190 @@ async function submitConcern() {
 // Bind to window to ensure app.js cannot override it
 window.submitStudentConcern = submitConcern;
 window.submitConcern = submitConcern;
+
+// ── Item 7: Auto-Save Draft to LocalStorage + Item 11: English / Tagalog Language Toggle ──
+const CONCERN_DRAFT_KEY = 'gnhs_case_draft_{$stuUid}';
+const CONCERN_LANG_KEY  = 'gnhs_submit_lang_{$stuUid}';
+const SUBMIT_I18N = {
+  en: {
+    headerTitle: '<i class="fas fa-file-medical"></i> Submit a Concern',
+    whoFor: 'Who are you submitting this concern for?',
+    scopeSelfTitle: '<i class="fas fa-user"></i> Personal Concern',
+    scopeSelfDesc: 'I am directly affected by this issue.',
+    scopeOtherTitle: '<i class="fas fa-hand-holding-heart"></i> Another Student',
+    scopeOtherDesc: 'I am reporting for someone who needs help.',
+    concernType: 'Type of Concern',
+    otherSpecify: 'Please Specify',
+    teacherChk: 'This concern involves my Class Adviser or a Subject Teacher',
+    subject: 'Subject / Title',
+    subjectPh: 'Brief title of your concern',
+    incidentDate: 'Incident Date',
+    incidentHint: '(Cannot be future date)',
+    descTitle: 'Describe Your Concern',
+    descPh: 'Please describe your concern in detail (minimum 100 characters, max 400 words). Everything you share is confidential.',
+    priority: 'Priority Level',
+    contactMethod: 'Preferred Contact Method',
+    anonOpt: 'Submit anonymously (your name will not be attached)',
+    cancelBtn: 'Cancel',
+    submitBtn: 'Submit Concern'
+  },
+  tl: {
+    headerTitle: '<i class="fas fa-file-medical"></i> Magpasa ng Concern o Problema',
+    whoFor: 'Para kanino ang concern o ulat na ito?',
+    scopeSelfTitle: '<i class="fas fa-user"></i> Personal na Concern',
+    scopeSelfDesc: 'Ako mismo ang direktang naaapektuhan ng problemang ito.',
+    scopeOtherTitle: '<i class="fas fa-hand-holding-heart"></i> Para sa Ibang Estudyante',
+    scopeOtherDesc: 'Nagrereport ako para tulungan ang isang kaklase o kamag-aral.',
+    concernType: 'Uri ng Concern',
+    otherSpecify: 'Pakilagay o Tukuyin',
+    teacherChk: 'Ang concern na ito ay may kinalaman sa aking Class Adviser o Guro',
+    subject: 'Paksa / Pamagat',
+    subjectPh: 'Maikling pamagat ng iyong concern',
+    incidentDate: 'Petsa ng Pangyayari',
+    incidentHint: '(Hindi maaaring petsa sa hinaharap)',
+    descTitle: 'Ilarawan ang Iyong Concern',
+    descPh: 'Ikwento nang detalyado ang nangyari (hindi bababa sa 100 karakter, hanggang 400 salita). Kumpidensyal ang lahat ng iyong ibabahagi.',
+    priority: 'Antas ng Prayoridad',
+    contactMethod: 'Nais na Paraan ng Pakikipag-ugnayan',
+    anonOpt: 'Ipasa nang anonymous (hindi ilalagay ang iyong pangalan)',
+    cancelBtn: 'Kanselahin',
+    submitBtn: 'Ipasa ang Concern'
+  }
+};
+
+function setSubmitLanguage(lang) {
+  const dict = SUBMIT_I18N[lang] || SUBMIT_I18N.en;
+  try { localStorage.setItem(CONCERN_LANG_KEY, lang); } catch (e) {}
+  const btnEn = document.getElementById('langBtnEn');
+  const btnTl = document.getElementById('langBtnTl');
+  if (btnEn && btnTl) {
+    btnEn.style.background = lang === 'en' ? 'var(--maroon)' : 'transparent';
+    btnEn.style.color      = lang === 'en' ? '#fff' : 'var(--text-2)';
+    btnTl.style.background = lang === 'tl' ? 'var(--maroon)' : 'transparent';
+    btnTl.style.color      = lang === 'tl' ? '#fff' : 'var(--text-2)';
+  }
+  const setHtml = (id, v) => { const el = document.getElementById(id); if (el) el.innerHTML = v; };
+  const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setHtml('lblHeaderTitle', dict.headerTitle);
+  setText('lblWhoFor', dict.whoFor);
+  setHtml('lblScopeSelfTitle', dict.scopeSelfTitle);
+  setText('lblScopeSelfDesc', dict.scopeSelfDesc);
+  setHtml('lblScopeOtherTitle', dict.scopeOtherTitle);
+  setText('lblScopeOtherDesc', dict.scopeOtherDesc);
+  setText('lblConcernType', dict.concernType);
+  setText('lblOtherSpecify', dict.otherSpecify);
+  setText('lblTeacherChk', dict.teacherChk);
+  setText('lblSubject', dict.subject);
+  const subInp = document.getElementById('subject'); if (subInp) subInp.placeholder = dict.subjectPh;
+  setText('lblIncidentDate', dict.incidentDate);
+  setText('lblIncidentHint', dict.incidentHint);
+  setText('lblDescTitle', dict.descTitle);
+  const dInp = document.getElementById('description'); if (dInp) dInp.placeholder = dict.descPh;
+  setText('lblPriority', dict.priority);
+  setText('lblContactMethod', dict.contactMethod);
+  setText('lblAnonOpt', dict.anonOpt);
+  setText('btnCancelForm', dict.cancelBtn);
+  setText('lblSubmitBtnText', dict.submitBtn);
+}
+
+function saveConcernDraft() {
+  try {
+    const draft = {
+      scope: document.querySelector('input[name="reportScope"]:checked')?.value || 'self',
+      reportedStudentName: document.getElementById('reportedStudentName')?.value || '',
+      reportedStudentGrade: document.getElementById('reportedStudentGrade')?.value || '',
+      concernType: document.getElementById('concernType')?.value || '',
+      otherConcern: document.getElementById('otherConcern')?.value || '',
+      chkTeacherConcern: !!document.getElementById('chkTeacherConcern')?.checked,
+      reportedTeacherName: document.getElementById('reportedTeacherName')?.value || '',
+      subject: document.getElementById('subject')?.value || '',
+      incidentDate: document.getElementById('incidentDate')?.value || '',
+      description: document.getElementById('description')?.value || '',
+      witnesses: document.getElementById('witnesses')?.value || '',
+      preferredContact: document.getElementById('preferredContact')?.value || 'in_person',
+      isAnonymous: !!document.getElementById('isAnonymous')?.checked,
+      savedAt: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    };
+    const hasAny = draft.subject || draft.description || draft.concernType || draft.reportedStudentName || draft.witnesses;
+    if (!hasAny) return;
+    localStorage.setItem(CONCERN_DRAFT_KEY, JSON.stringify(draft));
+    const st = document.getElementById('draftStatusText');
+    const cl = document.getElementById('btnClearDraft');
+    if (st) st.textContent = 'Draft saved at ' + draft.savedAt;
+    if (cl) cl.style.display = 'inline-flex';
+  } catch (e) {}
+}
+
+function restoreConcernDraft() {
+  try {
+    const raw = localStorage.getItem(CONCERN_DRAFT_KEY);
+    if (!raw) return;
+    const d = JSON.parse(raw);
+    if (!d) return;
+    if (d.scope && typeof toggleReportScope === 'function') {
+      const r = document.querySelector('input[name="reportScope"][value="' + d.scope + '"]');
+      if (r) { r.checked = true; toggleReportScope(d.scope); }
+    }
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el && val !== undefined) el.value = val; };
+    setVal('reportedStudentName', d.reportedStudentName);
+    setVal('reportedStudentGrade', d.reportedStudentGrade);
+    setVal('concernType', d.concernType);
+    if (d.concernType) onConcernTypeChange(d.concernType);
+    setVal('otherConcern', d.otherConcern);
+    if (d.chkTeacherConcern) {
+      const c = document.getElementById('chkTeacherConcern');
+      if (c) { c.checked = true; if (typeof toggleTeacherConcern === 'function') toggleTeacherConcern(true); }
+    }
+    setVal('reportedTeacherName', d.reportedTeacherName);
+    setVal('subject', d.subject);
+    setVal('incidentDate', d.incidentDate);
+    setVal('description', d.description);
+    document.getElementById('description')?.dispatchEvent(new Event('input'));
+    setVal('witnesses', d.witnesses);
+    if (document.getElementById('witnesses')) updateWitnessCount(document.getElementById('witnesses'));
+    setVal('preferredContact', d.preferredContact);
+    const anonEl = document.getElementById('isAnonymous');
+    if (anonEl) anonEl.checked = !!d.isAnonymous;
+    const st = document.getElementById('draftStatusText');
+    const cl = document.getElementById('btnClearDraft');
+    if (st) st.textContent = 'Draft restored (' + (d.savedAt || 'saved') + ')';
+    if (cl) cl.style.display = 'inline-flex';
+  } catch (e) {}
+}
+
+function clearConcernDraft(resetInputs) {
+  try { localStorage.removeItem(CONCERN_DRAFT_KEY); } catch (e) {}
+  const st = document.getElementById('draftStatusText');
+  const cl = document.getElementById('btnClearDraft');
+  if (st) st.textContent = 'Auto-Save Ready';
+  if (cl) cl.style.display = 'none';
+  if (resetInputs) {
+    ['reportedStudentName','reportedStudentGrade','concernType','otherConcern','reportedTeacherName','subject','incidentDate','description','witnesses'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    const chk = document.getElementById('chkTeacherConcern');
+    if (chk) { chk.checked = false; if (typeof toggleTeacherConcern === 'function') toggleTeacherConcern(false); }
+    const anon = document.getElementById('isAnonymous');
+    if (anon) anon.checked = false;
+    document.getElementById('description')?.dispatchEvent(new Event('input'));
+    if (typeof showToast === 'function') showToast('Saved draft cleared.', 'info');
+  }
+}
+
+window.addEventListener('DOMContentLoaded', function() {
+  const savedLang = localStorage.getItem(CONCERN_LANG_KEY) || 'en';
+  setSubmitLanguage(savedLang);
+  restoreConcernDraft();
+  ['reportedStudentName','reportedStudentGrade','concernType','otherConcern','chkTeacherConcern','reportedTeacherName','subject','incidentDate','description','witnesses','preferredContact','isAnonymous'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('input', saveConcernDraft);
+      el.addEventListener('change', saveConcernDraft);
+    }
+  });
+  document.querySelectorAll('input[name="reportScope"]').forEach(r => r.addEventListener('change', saveConcernDraft));
+});
 </script>
 HTML;
 

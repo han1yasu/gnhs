@@ -10,10 +10,13 @@ $filterPriority = $_GET['priority'] ?? '';
 $filterType     = $_GET['type']     ?? '';
 $filterGrade    = $_GET['grade']    ?? '';
 $filterSection  = $_GET['section']  ?? '';
+$showDeleted    = !empty($_GET['show_deleted']);
 $search         = trim($_GET['q']   ?? '');
 
-// Active cases only (not resolved/closed) — those go to archive
-$where = "WHERE c.status NOT IN ('resolved','closed')";
+// Active cases only (not resolved/closed) — soft-deleted hidden unless ?show_deleted=1
+$where = $showDeleted
+    ? "WHERE c.deleted_at IS NOT NULL"
+    : "WHERE c.deleted_at IS NULL AND c.status NOT IN ('resolved','closed')";
 if ($filterStatus)   $where .= " AND c.status='".addslashes($filterStatus)."'";
 if ($filterPriority) $where .= " AND c.priority='".addslashes($filterPriority)."'";
 if ($filterType)     $where .= " AND c.concern_type='".addslashes($filterType)."'";
@@ -140,6 +143,10 @@ foreach ($cases as $c) {
     } elseif (($c['guidance_scope'] ?? '') === 'within_reach') {
         $mediaBadges .= "<span class='badge-witness' style='background:#dcfce7;color:#15803d;border-color:#86efac' title='Evaluated Within Guidance Reach'><i class='fas fa-check-circle'></i> Within Reach</span>";
     }
+    if (!empty($c['sentiment_label']) && ((int)($c['sentiment_score'] ?? 0) >= 70 || preg_match('/crisis|self|distress|anger/i', (string)$c['sentiment_label']))) {
+        $sLbl = htmlspecialchars($c['sentiment_label']);
+        $mediaBadges .= "<span class='badge-witness' style='background:#fee2e2;color:#b91c1c;border-color:#fca5a5' title='AI Sentiment Screening Alert'><i class='fas fa-heart-pulse'></i> {$sLbl}</span>";
+    }
     $date = date('M d, Y', strtotime($c['submitted_at']));
 
     if ($isPeer) {
@@ -201,10 +208,10 @@ foreach ($cases as $c) {
         <td class='cell-date'>$date</td>
         <td class='cell-actions'>
           <div class='row-actions'>
-            <button type='button' class='btn-row-action' onclick='openCaseReview({$c['id']})'>
-              <i class='fas fa-file-lines'></i> Review</button>
-            <button type='button' class='btn-row-action btn-action-chat' onclick=\"window.location.href='admin-chats.php?case_id={$c['id']}'\">
-              <i class='fas fa-comment-dots'></i> Chat</button>
+            " . ($showDeleted
+              ? "<button type='button' class='btn-row-action' style='border-color:#16a34a;color:#15803d' onclick='restoreSoftDeletedCase({$c['id']})'><i class='fas fa-undo'></i> Restore</button>"
+              : "<button type='button' class='btn-row-action' onclick='openCaseReview({$c['id']})'><i class='fas fa-file-lines'></i> Review</button>
+            <button type='button' class='btn-row-action btn-action-chat' onclick=\"window.location.href='admin-chats.php?case_id={$c['id']}'\"><i class='fas fa-comment-dots'></i> Chat</button>") . "
           </div>
         </td>
     </tr>";
@@ -234,6 +241,14 @@ $currentGradeJs   = json_encode($filterGrade);
 $currentSectionJs = json_encode($filterSection);
 
 $totalActive = count($cases);
+$softDeletedCount = (int)$db->query("SELECT COUNT(*) FROM cases WHERE deleted_at IS NOT NULL")->fetchColumn();
+$pageHeaderTitle = $showDeleted ? 'Soft-Deleted Cases (Legal History)' : 'All Active Cases';
+$pageHeaderSub   = $showDeleted
+    ? 'Preserved database history with deleted_at timestamps. Records are never erased.'
+    : 'Review, manage, and filter guidance cases';
+$deletedToggleBtn = $showDeleted
+    ? "<a href=\"admin-cases.php\" class=\"cph-action-btn\"><i class=\"fas fa-arrow-left\"></i> Back to Active Cases</a>"
+    : "<a href=\"admin-cases.php?show_deleted=1\" class=\"btn-sm-outline\" style=\"text-decoration:none;display:inline-flex;align-items:center;gap:6px\"><i class=\"fas fa-box-archive\"></i> Deleted History ($softDeletedCount)</a>";
 
 $content = <<<HTML
 $reopenedBannerHtml
@@ -245,13 +260,16 @@ $reopenedBannerHtml
       <i class="fas fa-folder-open"></i>
     </div>
     <div class="cph-text-col">
-      <h2 class="cph-title">All Active Cases</h2>
-      <p class="cph-desc">Review, manage, and filter guidance cases <span class="cph-count-pill" id="activeCasesCount">($totalActive Active)</span></p>
+      <h2 class="cph-title">$pageHeaderTitle</h2>
+      <p class="cph-desc">$pageHeaderSub <span class="cph-count-pill" id="activeCasesCount">($totalActive Records)</span></p>
     </div>
   </div>
-  <a href="admin-archive.php" class="cph-action-btn">
-    <i class="fas fa-archive"></i> View Cases Archive
-  </a>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+    $deletedToggleBtn
+    <a href="admin-archive.php" class="cph-action-btn">
+      <i class="fas fa-archive"></i> View Cases Archive
+    </a>
+  </div>
 </div>
 
 <!-- Filter Card (6 Equal-Sized Filter Boxes divided by 2 on Mobile) -->
@@ -482,6 +500,20 @@ function applyFilter(key, val) {
 
 function clearFilters() {
   window.location = 'admin-cases.php';
+}
+
+async function restoreSoftDeletedCase(caseId) {
+  try {
+    const r = await apiPost(gnhsApi('soft_delete_record.php'), { action: 'restore', source_type: 'case', source_id: caseId });
+    if (r.success) {
+      showToast(r.message || 'Case restored!', 'success');
+      setTimeout(() => location.reload(), 200);
+    } else {
+      showToast(r.message || 'Restore failed.', 'error');
+    }
+  } catch (e) {
+    showToast('Error restoring case.', 'error');
+  }
 }
 
 function escapeHtml(str) {

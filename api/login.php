@@ -115,6 +115,7 @@ try {
         'age'            => $user['age'] ?? null,
         'totp_secret'    => $secret,
     ];
+    logAuditEvent($db, $user, 'LOGIN_PASSWORD_VERIFIED', 'user', (int)$user['id'], (string)$user['id_number'], 'Password verified; awaiting 2FA.');
     
     jsonOut([
         'success'     => true,

@@ -3,6 +3,7 @@ require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/layout.php';
 $user = requireLogin('teacher');
 $db   = getDB();
+$teacherUid = (int)($user['id'] ?? 0);
 
 $students = $db->query("SELECT id, first_name, last_name, grade_section FROM users WHERE role='student' AND is_active=1 ORDER BY first_name ASC, last_name ASC")->fetchAll();
 $studentOpts = '';
@@ -16,7 +17,15 @@ $content = <<<HTML
 <div class="form-layout">
   <div>
     <div class="content-card">
-      <div class="card-header"><h3><i class="fas fa-user-plus"></i> Submit a Student Referral</h3></div>
+      <div class="card-header" style="flex-wrap:wrap;gap:10px">
+        <h3><i class="fas fa-user-plus"></i> Submit a Student Referral</h3>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span id="refDraftStatus" style="font-size:11.5px;font-weight:700;color:#15803d;background:#dcfce7;border:1px solid #86efac;padding:4px 10px;border-radius:999px;display:inline-flex;align-items:center;gap:5px">
+            <i class="fas fa-cloud-check"></i> <span id="refDraftText">Auto-Save Ready</span>
+          </span>
+          <button type="button" id="btnClearRefDraft" onclick="clearRefDraft(true)" class="btn-sm-outline" style="display:none;font-size:11.5px;padding:4px 10px"><i class="fas fa-eraser"></i> Clear Draft</button>
+        </div>
+      </div>
       <div id="refMsg" style="display:none"></div>
 
       <div class="form-group">
@@ -317,6 +326,7 @@ async function submitReferral() {
       concern_type: concernType, urgency, observations
     });
     if (res.success) {
+      clearRefDraft(false);
       document.getElementById('successRefNum').textContent = res.ref_number;
       document.getElementById('successModal').classList.remove('hidden');
     } else {
@@ -375,7 +385,77 @@ window.addEventListener('DOMContentLoaded', () => {
       }
     }
   }
+  restoreRefDraft();
+  ['studentName','gradeLevel','sectionName','concernType','otherConcern','urgency','observations'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('input', saveRefDraft);
+      el.addEventListener('change', saveRefDraft);
+    }
+  });
 });
+
+const REF_DRAFT_KEY = 'gnhs_referral_draft_{$teacherUid}';
+function saveRefDraft() {
+  try {
+    const d = {
+      studentId: document.getElementById('studentId')?.value || '',
+      studentName: document.getElementById('studentName')?.value || '',
+      gradeLevel: document.getElementById('gradeLevel')?.value || '',
+      sectionName: document.getElementById('sectionName')?.value || '',
+      concernType: document.getElementById('concernType')?.value || '',
+      otherConcern: document.getElementById('otherConcern')?.value || '',
+      urgency: document.getElementById('urgency')?.value || 'moderate',
+      observations: document.getElementById('observations')?.value || '',
+      savedAt: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    };
+    if (!d.studentName && !d.observations && !d.concernType) return;
+    localStorage.setItem(REF_DRAFT_KEY, JSON.stringify(d));
+    const t = document.getElementById('refDraftText');
+    const b = document.getElementById('btnClearRefDraft');
+    if (t) t.textContent = 'Draft saved at ' + d.savedAt;
+    if (b) b.style.display = 'inline-flex';
+  } catch (e) {}
+}
+function restoreRefDraft() {
+  try {
+    if (new URLSearchParams(window.location.search).get('student_name')) return;
+    const raw = localStorage.getItem(REF_DRAFT_KEY);
+    if (!raw) return;
+    const d = JSON.parse(raw);
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.value = v; };
+    setVal('studentId', d.studentId);
+    setVal('studentName', d.studentName);
+    setVal('gradeLevel', d.gradeLevel);
+    if (d.gradeLevel) {
+      updateSections('sectionName');
+      setVal('sectionName', d.sectionName);
+    }
+    setVal('concernType', d.concernType);
+    if (d.concernType === 'other' && document.getElementById('otherConcernGroup')) {
+      document.getElementById('otherConcernGroup').style.display = 'block';
+    }
+    setVal('otherConcern', d.otherConcern);
+    setVal('urgency', d.urgency || 'moderate');
+    setVal('observations', d.observations);
+    document.getElementById('observations')?.dispatchEvent(new Event('input'));
+    const t = document.getElementById('refDraftText');
+    const b = document.getElementById('btnClearRefDraft');
+    if (t) t.textContent = 'Draft restored (' + (d.savedAt || 'saved') + ')';
+    if (b) b.style.display = 'inline-flex';
+  } catch (e) {}
+}
+function clearRefDraft(resetInputs) {
+  try { localStorage.removeItem(REF_DRAFT_KEY); } catch (e) {}
+  const t = document.getElementById('refDraftText');
+  const b = document.getElementById('btnClearRefDraft');
+  if (t) t.textContent = 'Auto-Save Ready';
+  if (b) b.style.display = 'none';
+  if (resetInputs) {
+    resetForm();
+    if (typeof showToast === 'function') showToast('Saved referral draft cleared.', 'info');
+  }
+}
 </script>
 HTML;
 

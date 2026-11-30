@@ -11,6 +11,7 @@ if (!$id) jsonOut(['success'=>false, 'message'=>'User ID required.']);
 
 try {
     $db = getDB();
+    ensureCapstoneSecurityTables($db);
     $chkTarget = $db->prepare("SELECT id, email, first_name, last_name, role FROM users WHERE id=? LIMIT 1");
     $chkTarget->execute([$id]);
     $targetUser = $chkTarget->fetch();
@@ -52,35 +53,16 @@ try {
             try { $db->prepare("DELETE FROM case_notes WHERE author_id=?")->execute([$id]); } catch (Exception $e) {}
             try { $db->prepare("DELETE FROM referral_messages WHERE sender_id=?")->execute([$id]); } catch (Exception $e) {}
             try { $db->prepare("DELETE FROM referral_notes WHERE author_id=?")->execute([$id]); } catch (Exception $e) {}
-            try { $db->prepare("DELETE FROM counseling_sessions WHERE student_id=?")->execute([$id]); } catch (Exception $e) {}
-
-            // Delete student cases & child rows
-            $caseIds = $db->prepare("SELECT id FROM cases WHERE student_id=?");
-            $caseIds->execute([$id]);
-            $cList = $caseIds->fetchAll(PDO::FETCH_COLUMN);
-            if (!empty($cList)) {
-                $ph = implode(',', array_fill(0, count($cList), '?'));
-                $db->prepare("DELETE FROM case_messages WHERE case_id IN ($ph)")->execute($cList);
-                $db->prepare("DELETE FROM case_notes WHERE case_id IN ($ph)")->execute($cList);
-                $db->prepare("DELETE FROM counseling_sessions WHERE case_id IN ($ph)")->execute($cList);
-                $db->prepare("DELETE FROM cases WHERE id IN ($ph)")->execute($cList);
-            }
-
-            // Delete teacher referrals & child rows
-            $refIds = $db->prepare("SELECT id FROM referrals WHERE teacher_id=?");
-            $refIds->execute([$id]);
-            $rList = $refIds->fetchAll(PDO::FETCH_COLUMN);
-            if (!empty($rList)) {
-                $ph = implode(',', array_fill(0, count($rList), '?'));
-                try { $db->prepare("DELETE FROM referral_messages WHERE referral_id IN ($ph)")->execute($rList); } catch (Exception $e) {}
-                try { $db->prepare("DELETE FROM referral_notes WHERE referral_id IN ($ph)")->execute($rList); } catch (Exception $e) {}
-                try { $db->prepare("DELETE FROM counseling_sessions WHERE referral_id IN ($ph)")->execute($rList); } catch (Exception $e) {}
-                $db->prepare("DELETE FROM referrals WHERE id IN ($ph)")->execute($rList);
-            }
+            // Preserve institutional case & session history via Soft Delete (Item 2) rather than hard erasing
+            $db->prepare("UPDATE cases SET deleted_at = COALESCE(deleted_at, NOW()), deleted_by = ? WHERE student_id = ?")->execute([$adminUser['id'], $id]);
+            $db->prepare("UPDATE case_notes cn JOIN cases c ON cn.case_id = c.id SET cn.deleted_at = COALESCE(cn.deleted_at, NOW()) WHERE c.student_id = ?")->execute([$id]);
+            $db->prepare("UPDATE counseling_sessions SET deleted_at = COALESCE(deleted_at, NOW()) WHERE student_id = ?")->execute([$id]);
+            $db->prepare("UPDATE referrals SET deleted_at = COALESCE(deleted_at, NOW()), deleted_by = ? WHERE teacher_id = ?")->execute([$adminUser['id'], $id]);
 
             $db->prepare("DELETE FROM users WHERE id=?")->execute([$id]);
             $db->commit();
-            jsonOut(['success'=>true, 'message'=>'User account permanently deleted.']);
+            logAuditEvent($db, $adminUser, 'DELETE_USER_SOFT_ARCHIVE_RECORDS', 'user', $id, (string)($targetUser['email'] ?? ''), 'User deleted; historical cases preserved via deleted_at.');
+            jsonOut(['success'=>true, 'message'=>'User account deleted. Historical guidance records preserved in institutional archive.']);
         } catch (Exception $inner) {
             if ($db->inTransaction()) $db->rollBack();
             throw $inner;

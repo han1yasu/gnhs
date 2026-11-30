@@ -111,10 +111,11 @@ function renderLayout(array $user, string $pageTitle, string $activeNav, string 
             [
                 'section' => 'Administration',
                 'items' => [
-                    ['icon'=>'fa-users-cog',    'label'=>'User Accounts',   'href'=>'admin-users.php',           'key'=>'users'],
-                    ['icon'=>'fa-chart-bar',    'label'=>'Analytics',       'href'=>'admin-analytics.php',       'key'=>'analytics'],
-                    ['icon'=>'fa-user-plus',    'label'=>'Add Student',     'href'=>'admin-add-student.php',     'key'=>'add_student'],
-                    ['icon'=>'fa-shield-alt',   'label'=>'2FA Requests',    'href'=>'admin-2fa-requests.php',    'key'=>'2fa_requests'],
+                    ['icon'=>'fa-users-cog',      'label'=>'User Accounts',   'href'=>'admin-users.php',           'key'=>'users'],
+                    ['icon'=>'fa-chart-bar',      'label'=>'Analytics',       'href'=>'admin-analytics.php',       'key'=>'analytics'],
+                    ['icon'=>'fa-user-plus',      'label'=>'Add Student',     'href'=>'admin-add-student.php',     'key'=>'add_student'],
+                    ['icon'=>'fa-shield-alt',     'label'=>'2FA Requests',    'href'=>'admin-2fa-requests.php',    'key'=>'2fa_requests'],
+                    ['icon'=>'fa-clipboard-list', 'label'=>'Audit Trail',     'href'=>'admin-audit-logs.php',      'key'=>'audit_logs'],
                 ]
             ],
         ],
@@ -382,7 +383,17 @@ function renderLayout(array $user, string $pageTitle, string $activeNav, string 
 
   <!-- Notification Dropdown -->
   <div class="notif-dropdown hidden" id="notifDropdown">
-    <div class="notif-header"><strong>Notifications</strong><button onclick="markAllRead()">Mark all read</button></div>
+    <div class="notif-header">
+      <strong>Notifications</strong>
+      <div style="display:flex;align-items:center;gap:8px">
+        <?php if ($isAnyAdmin): ?>
+        <button type="button" id="pushPermBtn" onclick="requestUrgentPushPermission()" style="display:none;font-size:11px;font-weight:700;background:#ffedd5;color:#c2410c;border:1px solid #fdba74;padding:3px 8px;border-radius:6px;cursor:pointer" title="Receive real-time OS browser push alerts for urgent cases even when minimized">
+          <i class="fas fa-bell"></i> Enable Push
+        </button>
+        <?php endif; ?>
+        <button onclick="markAllRead()">Mark all read</button>
+      </div>
+    </div>
     <div id="notifList" style="max-height:420px;overflow-y:auto"><div style="padding:20px;text-align:center;color:var(--text-3)">Loading…</div></div>
   </div>
 
@@ -846,7 +857,7 @@ async function toggleNotifs() {
   if (!dd.classList.contains('hidden')) await loadNotifs();
 }
 
-async function loadNotifs() {
+async function loadNotifs(isBackgroundPoll = false) {
   try {
     const r = await fetch(getNotifApiUrl('?_t=' + Date.now()), { cache: 'no-store' });
     const d = await r.json();
@@ -854,6 +865,10 @@ async function loadNotifs() {
     const dot = document.getElementById('notifDot');
     if (d.unread > 0 && dot) dot.classList.remove('hidden');
     else if (dot) dot.classList.add('hidden');
+
+    // Item 3: Real-Time Browser Push Notifications for Urgent / Severe Alerts (even when tab is inactive)
+    checkUrgentBrowserPushAlerts(currentNotifsList, isBackgroundPoll);
+
     const list = document.getElementById('notifList');
     if (!list) return;
     if (!currentNotifsList.length) {
@@ -1170,9 +1185,88 @@ async function markAllRead() {
   location.reload();
 }
 
-// Ensure notification badge shows unread count on initial page load & keep polling silently
+// Ensure notification badge shows unread count on initial page load & keep polling silently for Urgent Browser Push Alerts
+function refreshPushPermissionUi() {
+  const btn = document.getElementById('pushPermBtn');
+  if (!btn || !('Notification' in window)) return;
+  btn.style.display = (Notification.permission === 'default') ? 'inline-flex' : 'none';
+}
+
+window.requestUrgentPushPermission = async function() {
+  if (!('Notification' in window)) {
+    if (typeof showToast === 'function') showToast('Desktop notifications are not supported on this browser.', 'info');
+    return;
+  }
+  const perm = await Notification.requestPermission();
+  refreshPushPermissionUi();
+  if (perm === 'granted') {
+    if (typeof showToast === 'function') showToast('Real-time urgent push alerts enabled!', 'success');
+    try {
+      new Notification('GNHS Guidance Push Alerts Active', {
+        body: 'You will receive real-time alerts for Urgent / Severe student cases even when this tab is in the background.',
+        icon: '/gnhs-guidance/gnhs.png'
+      });
+    } catch (e) {}
+  }
+};
+
+function checkUrgentBrowserPushAlerts(notifs, isBackgroundPoll) {
+  if (!notifs || !notifs.length) return;
+  const userKey = 'gnhs_last_notif_id_' + <?= json_encode((int)($user['id'] ?? 0)) ?>;
+  const maxId = Math.max(...notifs.map(x => Number(x.id || 0)));
+  const prevRaw = localStorage.getItem(userKey);
+  if (prevRaw === null) {
+    localStorage.setItem(userKey, String(maxId));
+    return;
+  }
+  const prevId = Number(prevRaw) || 0;
+  if (maxId <= prevId) return;
+  localStorage.setItem(userKey, String(maxId));
+
+  if (!isBackgroundPoll || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const urgentRegex = /\b(urgent|severe|crisis|self[- ]?harm|abuse|bullying|high priority)\b/i;
+  notifs.filter(n => Number(n.id || 0) > prevId && !n.is_read).forEach(n => {
+    const txt = (n.title || '') + ' ' + (n.message || '');
+    if (urgentRegex.test(txt) || ['admin', 'super_admin'].includes(window.currentUserRole)) {
+      try {
+        const push = new Notification(n.title || 'GNHS Urgent Alert', {
+          body: (n.message || '').slice(0, 160),
+          icon: '/gnhs-guidance/gnhs.png',
+          tag: 'gnhs-alert-' + n.id,
+          requireInteraction: urgentRegex.test(txt)
+        });
+        push.onclick = function() {
+          window.focus();
+          const idx = currentNotifsList.findIndex(item => Number(item.id) === Number(n.id));
+          if (idx !== -1) openNotifOverview(idx);
+          push.close();
+        };
+      } catch (e) {}
+    }
+  });
+}
+
+// Item 9: Responsive Data Tables mobile card data-label enhancer
+function initResponsiveDataTables() {
+  document.querySelectorAll('.data-table').forEach(table => {
+    const headers = Array.from(table.querySelectorAll('thead th')).map(th => (th.textContent || '').trim());
+    if (!headers.length) return;
+    table.querySelectorAll('tbody tr').forEach(tr => {
+      if (tr.querySelector('td[colspan]')) return;
+      Array.from(tr.children).forEach((td, idx) => {
+        if (headers[idx] && !td.getAttribute('data-label')) {
+          td.setAttribute('data-label', headers[idx]);
+        }
+      });
+    });
+  });
+}
+
 document.addEventListener('DOMContentLoaded', function() {
-  loadNotifs();
+  loadNotifs(false);
+  refreshPushPermissionUi();
+  initResponsiveDataTables();
+  setInterval(() => loadNotifs(true), 12000);
 });
 
 // Close notif dropdown on click outside
@@ -2273,6 +2367,103 @@ window.submitExternalReferral = async function() {
 };
 </script>
 <?php endif; ?>
+
+<!-- Item 10: 15-Minute Session Timeout with 60-Second Keep-Alive Warning Modal -->
+<div class="modal-overlay hidden" id="sessionTimeoutModal" style="z-index:100200">
+  <div class="modal-box" style="max-width:430px;text-align:center;padding:28px 24px">
+    <div style="width:58px;height:58px;border-radius:16px;background:#fef3c7;color:#d97706;display:flex;align-items:center;justify-content:center;font-size:26px;margin:0 auto 14px;border:1px solid #fcd34d">
+      <i class="fas fa-hourglass-half"></i>
+    </div>
+    <h3 style="margin:0 0 8px;font-size:19px;font-weight:800;color:var(--text)">Session Expiring Soon</h3>
+    <p style="font-size:13.5px;color:var(--text-2);line-height:1.55;margin-bottom:14px">
+      For student data privacy (Data Privacy Act of 2012), you have been inactive for 14 minutes. You will be automatically signed out in:
+    </p>
+    <div style="font-size:32px;font-weight:900;color:var(--maroon);margin-bottom:18px" id="sessionCountdownText">60s</div>
+    <div style="display:flex;gap:10px;justify-content:center">
+      <a href="/gnhs-guidance/api/logout.php" class="btn-secondary" style="flex:1;text-decoration:none;display:inline-flex;align-items:center;justify-content:center">Logout Now</a>
+      <button type="button" class="btn-primary" id="btnKeepSessionAlive" onclick="keepSessionAlive()" style="flex:1.4;justify-content:center">
+        <i class="fas fa-shield-alt"></i> Stay Signed In
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  const WARN_AFTER_MS   = 14 * 60 * 1000; // 14 minutes
+  const LOGOUT_COUNTSEC = 60;             // 60 second countdown -> 15 min total
+  let warnTimer = null;
+  let countdownInterval = null;
+  let remainingSec = LOGOUT_COUNTSEC;
+  let isWarnOpen = false;
+  let lastActivityPing = Date.now();
+
+  function getTimeoutBase() {
+    const isDouble = window.location.pathname.includes('/gnhs-guidance/gnhs-guidance/');
+    const isSingle = !isDouble && window.location.pathname.startsWith('/gnhs-guidance/');
+    return isDouble ? '/gnhs-guidance/gnhs-guidance' : (isSingle ? '/gnhs-guidance' : '');
+  }
+
+  function resetIdleTimers() {
+    if (isWarnOpen) return;
+    clearTimeout(warnTimer);
+    warnTimer = setTimeout(showTimeoutWarning, WARN_AFTER_MS);
+  }
+
+  function showTimeoutWarning() {
+    isWarnOpen = true;
+    remainingSec = LOGOUT_COUNTSEC;
+    const modal = document.getElementById('sessionTimeoutModal');
+    const txt   = document.getElementById('sessionCountdownText');
+    if (txt) txt.textContent = remainingSec + 's';
+    if (modal) {
+      if (modal.parentElement !== document.body) document.body.appendChild(modal);
+      modal.classList.remove('hidden');
+      modal.style.display = 'flex';
+    }
+    clearInterval(countdownInterval);
+    countdownInterval = setInterval(() => {
+      remainingSec--;
+      if (txt) txt.textContent = Math.max(0, remainingSec) + 's';
+      if (remainingSec <= 0) {
+        clearInterval(countdownInterval);
+        window.location.href = getTimeoutBase() + '/api/logout.php?reason=timeout';
+      }
+    }, 1000);
+  }
+
+  window.keepSessionAlive = async function() {
+    const btn = document.getElementById('btnKeepSessionAlive');
+    if (btn) btn.disabled = true;
+    try {
+      await fetch(getTimeoutBase() + '/api/keep_alive.php', { method: 'POST' });
+    } catch (e) {}
+    clearInterval(countdownInterval);
+    isWarnOpen = false;
+    const modal = document.getElementById('sessionTimeoutModal');
+    if (modal) {
+      modal.classList.add('hidden');
+      modal.style.display = 'none';
+    }
+    if (btn) btn.disabled = false;
+    resetIdleTimers();
+    if (typeof showToast === 'function') showToast('Session extended cleanly.', 'success');
+  };
+
+  ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'].forEach(evt => {
+    document.addEventListener(evt, () => {
+      if (isWarnOpen) return;
+      const now = Date.now();
+      if (now - lastActivityPing > 15000) {
+        lastActivityPing = now;
+        resetIdleTimers();
+      }
+    }, { passive: true });
+  });
+
+  document.addEventListener('DOMContentLoaded', resetIdleTimers);
+})();
+</script>
 </body>
 </html>
 <?php

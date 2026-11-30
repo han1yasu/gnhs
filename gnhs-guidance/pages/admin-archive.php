@@ -7,7 +7,7 @@ $db   = getDB();
 $search = trim($_GET['q'] ?? '');
 $filterType = $_GET['type'] ?? '';
 
-$where = "WHERE c.status IN ('resolved','closed') AND COALESCE(c.is_follow_up, 0) = 0";
+$where = "WHERE c.deleted_at IS NULL AND c.status IN ('resolved','closed') AND COALESCE(c.is_follow_up, 0) = 0";
 if ($filterType) $where .= " AND c.concern_type='".addslashes($filterType)."'";
 if ($search) {
     $sq = addslashes($search);

@@ -485,7 +485,7 @@ function printArchivedCasePdf() {
   const submitterName = isAnon ? 'Confidential (Anonymous Report)' : (c.student_name || 'Student');
   const counselorName = c.resolved_by_name || c.assigned_counselor || (window.currentUserName || 'Guidance Counselor');
   const counselorRole = c.resolved_by_role || 'Guidance Counselor';
-  const notesText = notes.map(n => `[${n.author_name || 'Counselor'}] ${n.content || ''}`).join('\n\n');
+  const notesText = notes.map(n => '[' + (n.author_name || 'Counselor') + '] ' + (n.content || '')).join('\\n\\n');
 
   window.openPrintableGuidancePdfReport({
     pdfFileName: 'GNHS_Archived_Case_' + (c.case_number || c.id),

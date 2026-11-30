@@ -87,8 +87,9 @@ function renderLayout(array $user, string $pageTitle, string $activeNav, string 
             [
                 'section' => 'Referrals',
                 'items' => [
-                    ['icon'=>'fa-exchange-alt', 'label'=>'Referrals',       'href'=>'admin-referrals.php',      'key'=>'referrals'],
-                    ['icon'=>'fa-comments',     'label'=>'Referrals Chat',  'href'=>'admin-referrals-chat.php', 'key'=>'referrals_chat'],
+                    ['icon'=>'fa-exchange-alt', 'label'=>'Referrals',           'href'=>'admin-referrals.php',          'key'=>'referrals'],
+                    ['icon'=>'fa-share-square', 'label'=>'External Referrals',  'href'=>'admin-external-referrals.php', 'key'=>'external_referrals'],
+                    ['icon'=>'fa-comments',     'label'=>'Referrals Chat',      'href'=>'admin-referrals-chat.php',     'key'=>'referrals_chat'],
                 ]
             ],
             [
@@ -821,21 +822,40 @@ function showToast(msg, type) {
 
 let currentNotifsList = [];
 
+function getNotifApiUrl(querySuffix) {
+  const isDouble = window.location.pathname.includes('/gnhs-guidance/gnhs-guidance/');
+  const isSingle = !isDouble && window.location.pathname.startsWith('/gnhs-guidance/');
+  const base = isDouble
+    ? '/gnhs-guidance/gnhs-guidance/api/get_notifications.php'
+    : (isSingle ? '/gnhs-guidance/api/get_notifications.php' : '/api/get_notifications.php');
+  return base + (querySuffix || '');
+}
+
+function getNotifPagePrefix() {
+  const isDouble = window.location.pathname.includes('/gnhs-guidance/gnhs-guidance/');
+  const isSingle = !isDouble && window.location.pathname.startsWith('/gnhs-guidance/');
+  return isDouble
+    ? '/gnhs-guidance/gnhs-guidance/pages/'
+    : (isSingle ? '/gnhs-guidance/pages/' : '/pages/');
+}
+
 async function toggleNotifs() {
   const dd = document.getElementById('notifDropdown');
+  if (!dd) return;
   dd.classList.toggle('hidden');
   if (!dd.classList.contains('hidden')) await loadNotifs();
 }
 
 async function loadNotifs() {
   try {
-    const r = await fetch('/gnhs-guidance/api/get_notifications.php');
+    const r = await fetch(getNotifApiUrl('?_t=' + Date.now()), { cache: 'no-store' });
     const d = await r.json();
     currentNotifsList = d.notifications || [];
     const dot = document.getElementById('notifDot');
     if (d.unread > 0 && dot) dot.classList.remove('hidden');
     else if (dot) dot.classList.add('hidden');
     const list = document.getElementById('notifList');
+    if (!list) return;
     if (!currentNotifsList.length) {
       list.innerHTML = '<div style="padding:30px 20px;text-align:center;color:var(--text-3)"><i class="fas fa-bell-slash" style="font-size:24px;margin-bottom:8px;display:block;opacity:0.5"></i>No notifications</div>';
       return;
@@ -853,6 +873,10 @@ async function loadNotifs() {
         icon = 'fa-reply-all';
         iconBg = '#fae8ff';
         iconColor = '#9333ea';
+      } else if (n.type === 'external_referral') {
+        icon = 'fa-share-square';
+        iconBg = '#ffedd5';
+        iconColor = '#c2410c';
       } else if (n.type === 'session' || n.type === 'session_scheduled') {
         icon = 'fa-calendar-check';
         iconBg = '#dbeafe';
@@ -874,7 +898,7 @@ async function loadNotifs() {
       const timeStr = n.formatted_full || formatNotifDate(n.created_at);
       const appealBadgeHtml = isAppealItem ? ' <span style="font-size:10px;font-weight:700;background:#fdf4ff;color:#7e22ce;padding:1px 6px;border-radius:4px;border:1px solid #e9d5ff;margin-left:4px">Follow-Up</span>' : '';
 
-      return '<div class="notif-item' + (n.is_read ? '' : ' unread') + '" onclick="openNotifOverview(' + idx + ')" style="cursor:pointer;transition:background 0.2s" title="Click to view full notification overview">'
+      return '<div class="notif-item' + (n.is_read ? '' : ' unread') + '" onclick="event.stopPropagation();openNotifOverview(' + idx + ')" style="cursor:pointer;transition:background 0.2s" title="Click to view full notification overview">'
         + '<div class="notif-icon" style="background:' + iconBg + ';color:' + iconColor + '"><i class="fas ' + icon + '"></i></div>'
         + '<div style="flex:1;overflow:hidden">'
         + '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px">'
@@ -898,7 +922,7 @@ function openNotifOverview(index) {
   // Mark single notif as read in DB if unread
   if (!n.is_read) {
     n.is_read = 1;
-    fetch('/gnhs-guidance/api/get_notifications.php?mark_id=' + n.id).catch(()=>{});
+    fetch(getNotifApiUrl('?mark_id=' + encodeURIComponent(n.id))).catch(()=>{});
     const items = document.querySelectorAll('.notif-item');
     if (items[index]) items[index].classList.remove('unread');
     
@@ -910,13 +934,17 @@ function openNotifOverview(index) {
     }
   }
 
-  const createdAt = n.created_at || '';
-  const d = createdAt ? new Date(createdAt.replace(/-/g, '/')) : new Date();
+  const createdAt = String(n.created_at || '');
+  let d = createdAt ? new Date(createdAt.replace(' ', 'T')) : new Date();
+  if (isNaN(d.getTime()) && createdAt) {
+    d = new Date(createdAt.replace(/-/g, '/'));
+  }
+  if (isNaN(d.getTime())) d = new Date();
   const dateFormatted = d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
   const timeFormatted = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
   const fullDateTime = `${dateFormatted} at ${timeFormatted}`;
 
-  const diffSec = Math.floor((new Date() - d) / 1000);
+  const diffSec = Math.max(0, Math.floor((new Date() - d) / 1000));
   let timeAgo = 'Just now';
   if (diffSec >= 86400) {
     const days = Math.floor(diffSec / 86400);
@@ -930,17 +958,22 @@ function openNotifOverview(index) {
   }
 
   const role = "<?= $role ?>";
-  let badgeText = 'General';
+  const isAdminSide = ['admin', 'super_admin'].includes(role);
+  const pagePrefix = getNotifPagePrefix();
+  const roleDashboard = isAdminSide ? (pagePrefix + 'admin-dashboard.php') : (role === 'teacher' ? (pagePrefix + 'teacher-dashboard.php') : (pagePrefix + 'student-dashboard.php'));
+
+  let badgeText = 'System Notification';
   let badgeBg = '#f1f5f9';
   let badgeColor = '#475569';
   let iconHtml = '<i class="fas fa-bell"></i>';
   let iconBg = 'var(--maroon-tint)';
   let iconColor = 'var(--maroon)';
-  let actionUrl = '#';
-  let actionLabel = 'Go to Page';
+  let actionUrl = roleDashboard;
+  let actionLabel = 'Open Dashboard';
   let actionIcon = 'fa-arrow-right';
 
   const type = n.type || '';
+  const combinedText = ((n.title || '') + ' ' + (n.message || '')).toLowerCase();
   const isAppeal = (type === 'appeal' || type === 'follow_up' || type === 'followup' || 
                     (n.title && /appeal|follow.?up/i.test(n.title)) ||
                     (n.message && /appeal|follow.?up/i.test(n.message)));
@@ -952,10 +985,21 @@ function openNotifOverview(index) {
     iconHtml = '<i class="fas fa-reply-all"></i>';
     iconBg = '#fae8ff';
     iconColor = '#6b21a8';
-    const isAdminSide = ['admin', 'super_admin'].includes(role);
-    actionUrl = isAdminSide ? '/gnhs-guidance/pages/admin-followups.php' : '/gnhs-guidance/pages/student-cases.php';
+    actionUrl = isAdminSide ? (pagePrefix + 'admin-followups.php') : (pagePrefix + 'student-cases.php');
     actionLabel = 'Go to Follow Ups Tab';
     actionIcon = 'fa-reply-all';
+  } else if (type === 'external_referral') {
+    badgeText = 'External Escalation';
+    badgeBg = '#ffedd5';
+    badgeColor = '#c2410c';
+    iconHtml = '<i class="fas fa-share-square"></i>';
+    iconBg = '#fed7aa';
+    iconColor = '#9a3412';
+    actionUrl = isAdminSide
+      ? (pagePrefix + 'admin-external-referrals.php')
+      : (role === 'teacher' ? (pagePrefix + 'teacher-referrals.php') : (pagePrefix + 'student-cases.php'));
+    actionLabel = isAdminSide ? 'View External Referrals' : 'View Record Status';
+    actionIcon = 'fa-share-square';
   } else if (type === 'session' || type === 'session_scheduled') {
     badgeText = 'Counseling Session';
     badgeBg = '#eff6ff';
@@ -963,7 +1007,9 @@ function openNotifOverview(index) {
     iconHtml = '<i class="fas fa-calendar-check"></i>';
     iconBg = '#dbeafe';
     iconColor = '#1e40af';
-    actionUrl = isAdminSide ? '/gnhs-guidance/pages/admin-sessions.php' : '/gnhs-guidance/pages/student-sessions.php';
+    actionUrl = isAdminSide
+      ? (pagePrefix + 'admin-sessions.php')
+      : (role === 'teacher' ? (pagePrefix + 'teacher-referrals.php') : (pagePrefix + 'student-sessions.php'));
     actionLabel = 'View Counseling Sessions';
     actionIcon = 'fa-calendar-alt';
   } else if (type === 'case_update') {
@@ -973,7 +1019,7 @@ function openNotifOverview(index) {
     iconHtml = '<i class="fas fa-folder-open"></i>';
     iconBg = 'var(--maroon-tint)';
     iconColor = 'var(--maroon)';
-    actionUrl = isAdminSide ? '/gnhs-guidance/pages/admin-cases.php' : '/gnhs-guidance/pages/student-cases.php';
+    actionUrl = isAdminSide ? (pagePrefix + 'admin-cases.php') : (pagePrefix + 'student-cases.php');
     actionLabel = 'View Case Details';
     actionIcon = 'fa-folder-open';
   } else if (type === 'referral_chat' || (type === 'chat' && role === 'teacher')) {
@@ -983,9 +1029,6 @@ function openNotifOverview(index) {
     iconHtml = '<i class="fas fa-comments"></i>';
     iconBg = '#d1fae5';
     iconColor = '#065f46';
-    const isDouble = window.location.pathname.includes('/gnhs-guidance/gnhs-guidance/');
-    const isSingle = !isDouble && window.location.pathname.startsWith('/gnhs-guidance/');
-    const pagePrefix = isDouble ? '/gnhs-guidance/gnhs-guidance/pages/' : (isSingle ? '/gnhs-guidance/pages/' : '/pages/');
     actionUrl = isAdminSide ? (pagePrefix + 'admin-referrals-chat.php') : (pagePrefix + 'teacher-referrals-chat.php');
     actionLabel = 'Open Referral Chat';
     actionIcon = 'fa-comments';
@@ -996,7 +1039,7 @@ function openNotifOverview(index) {
     iconHtml = '<i class="fas fa-comments"></i>';
     iconBg = '#d1fae5';
     iconColor = '#065f46';
-    actionUrl = isAdminSide ? '/gnhs-guidance/pages/admin-chats.php' : '/gnhs-guidance/pages/student-chats.php';
+    actionUrl = isAdminSide ? (pagePrefix + 'admin-chats.php') : (pagePrefix + 'student-chats.php');
     actionLabel = 'Open Chat Conversation';
     actionIcon = 'fa-comments';
   } else if (type === 'referral') {
@@ -1006,9 +1049,31 @@ function openNotifOverview(index) {
     iconHtml = '<i class="fas fa-exchange-alt"></i>';
     iconBg = '#fef3c7';
     iconColor = '#92400e';
-    actionUrl = isAdminSide ? '/gnhs-guidance/pages/admin-referrals.php' : '/gnhs-guidance/pages/teacher-referrals.php';
+    actionUrl = isAdminSide
+      ? (pagePrefix + 'admin-referrals.php')
+      : (role === 'teacher' ? (pagePrefix + 'teacher-referrals.php') : (pagePrefix + 'student-cases.php?tab=referrals'));
     actionLabel = 'View Referrals';
     actionIcon = 'fa-exchange-alt';
+  } else if (combinedText.includes('2fa') || combinedText.includes('authenticator')) {
+    badgeText = '2FA Account Notice';
+    badgeBg = '#eff6ff';
+    badgeColor = '#1d4ed8';
+    iconHtml = '<i class="fas fa-shield-alt"></i>';
+    iconBg = '#dbeafe';
+    iconColor = '#1e40af';
+    actionUrl = isAdminSide ? (pagePrefix + 'admin-2fa-requests.php') : roleDashboard;
+    actionLabel = isAdminSide ? 'Open 2FA Requests' : 'Go to Dashboard';
+    actionIcon = 'fa-shield-alt';
+  } else if (combinedText.includes('password')) {
+    badgeText = 'Account Security';
+    badgeBg = '#fefce8';
+    badgeColor = '#a16207';
+    iconHtml = '<i class="fas fa-key"></i>';
+    iconBg = '#fef9c3';
+    iconColor = '#854d0e';
+    actionUrl = isAdminSide ? (pagePrefix + 'admin-reset-requests.php') : roleDashboard;
+    actionLabel = isAdminSide ? 'Open Reset Requests' : 'Go to Dashboard';
+    actionIcon = 'fa-key';
   }
 
   document.getElementById('notifModalTitle').innerText = n.title || 'Notification';
@@ -1061,12 +1126,21 @@ function openNotifOverview(index) {
   if (actionUrl === '#') actionBtn.style.display = 'none';
   else actionBtn.style.display = 'inline-flex';
 
-  document.getElementById('notifOverviewModal').classList.remove('hidden');
+  const notifOverviewModal = document.getElementById('notifOverviewModal');
+  if (notifOverviewModal) {
+    if (notifOverviewModal.parentElement !== document.body) document.body.appendChild(notifOverviewModal);
+    notifOverviewModal.classList.remove('hidden');
+    notifOverviewModal.style.display = 'flex';
+  }
   document.getElementById('notifDropdown')?.classList.add('hidden');
 }
 
 function closeNotifOverview() {
-  document.getElementById('notifOverviewModal')?.classList.add('hidden');
+  const notifOverviewModal = document.getElementById('notifOverviewModal');
+  if (notifOverviewModal) {
+    notifOverviewModal.classList.add('hidden');
+    notifOverviewModal.style.display = 'none';
+  }
 }
 
 function closeNotifOverviewOnBackdrop(e) {
@@ -1087,16 +1161,19 @@ function escapeHtmlNotif(str) {
 }
 
 async function markAllRead() {
-  const isNested = window.location.pathname.startsWith('/gnhs-guidance/gnhs-guidance');
-  const apiBase = isNested ? '/gnhs-guidance/gnhs-guidance/api/get_notifications.php' : '/gnhs-guidance/api/get_notifications.php';
   try {
-    await fetch(apiBase + '?mark_read=1');
+    await fetch(getNotifApiUrl('?mark_read=1'));
   } catch (e) {}
   document.getElementById('notifDot')?.classList.add('hidden');
   document.querySelectorAll('.notif-item.unread').forEach(function(el){ el.classList.remove('unread'); });
   currentNotifsList.forEach(function(item){ item.is_read = 1; });
   location.reload();
 }
+
+// Ensure notification badge shows unread count on initial page load & keep polling silently
+document.addEventListener('DOMContentLoaded', function() {
+  loadNotifs();
+});
 
 // Close notif dropdown on click outside
 document.addEventListener('click', function(e) {
@@ -1866,6 +1943,336 @@ window.handleGlobalCsvDrop = handleGlobalCsvDrop;
 window.handleGlobalCsvSelect = handleGlobalCsvSelect;
 window.executeGlobalCsvModalImport = executeGlobalCsvModalImport;
 </script>
+<?php if ($isAnyAdmin): ?>
+<!-- Guidance Reach Evaluation & External Referral Modal (Workflow Steps 4B & 5) -->
+<div class="modal-overlay hidden" id="extReferralModal" style="z-index:100050" onclick="if(event.target.id==='extReferralModal')closeExternalReferralModal()">
+  <div class="modal-box" style="max-width:650px;width:95%">
+    <button class="modal-close" onclick="closeExternalReferralModal()"><i class="fas fa-times"></i></button>
+    <div class="modal-logo" style="background:#ffedd5;color:#c2410c"><i class="fas fa-share-square"></i></div>
+    <h2 class="modal-title" style="margin-bottom:4px">4B. External Referral &amp; Escalation</h2>
+    <p class="modal-sub" id="extRefModalSub" style="margin-bottom:14px">Refer outside Guidance Office reach to authorized personnel or external agency.</p>
+
+    <input type="hidden" id="extRefSourceType">
+    <input type="hidden" id="extRefSourceId">
+    <input type="hidden" id="extRefAiAnalysis">
+
+    <div id="extRefAiHintBox" style="display:none;background:rgba(37,99,235,0.08);border:1px solid rgba(37,99,235,0.28);border-radius:10px;padding:11px 14px;margin-bottom:14px;font-size:12.5px;color:var(--text)"></div>
+
+    <div class="form-row" style="display:grid;grid-template-columns:1.4fr 1fr;gap:12px">
+      <div class="form-group">
+        <label>Referral Destination / Authorized Recipient <span class="req">*</span></label>
+        <div class="select-wrap"><i class="fas fa-building"></i>
+          <select id="extRefDestinationSel" onchange="toggleCustomExtDest(this.value)">
+            <option value="DSWD (Social Welfare)">DSWD (Social Welfare)</option>
+            <option value="PNP - Women & Children Protection Desk (WCPD)">PNP - Women &amp; Children Protection Desk (WCPD)</option>
+            <option value="Barangay VAWC / Lupon Tagapamayapa">Barangay VAWC / Lupon Tagapamayapa</option>
+            <option value="Licensed Clinical Psychologist / Psychiatrist">Licensed Clinical Psychologist / Psychiatrist</option>
+            <option value="Medical Clinic / Rural Health Unit (RHU)">Medical Clinic / Rural Health Unit (RHU)</option>
+            <option value="School Principal / Child Protection Committee (CPC)">School Principal / Child Protection Committee (CPC)</option>
+            <option value="__custom__">Other Authorized Personnel / External Service...</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Date of Referral <span class="req">*</span></label>
+        <div class="input-wrap"><i class="fas fa-calendar-day"></i>
+          <input type="date" id="extRefDate">
+        </div>
+      </div>
+    </div>
+
+    <div class="form-group" id="extRefCustomDestGroup" style="display:none">
+      <label>Specify Destination / Agency <span class="req">*</span></label>
+      <div class="input-wrap"><i class="fas fa-pen"></i>
+        <input type="text" id="extRefCustomDest" placeholder="Enter agency or authorized personnel title...">
+      </div>
+    </div>
+
+    <div class="form-row" style="display:grid;grid-template-columns:1.2fr 1fr;gap:12px">
+      <div class="form-group">
+        <label>Authorized Recipient Name / Contact <span style="font-size:11px;font-weight:normal;color:var(--text-3)">(Optional)</span></label>
+        <div class="input-wrap"><i class="fas fa-user-shield"></i>
+          <input type="text" id="extRefRecipientName" placeholder="e.g. Social Worker / Officer / Doctor">
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Referral Status <span class="req">*</span></label>
+        <div class="select-wrap"><i class="fas fa-tasks"></i>
+          <select id="extRefStatus">
+            <option value="referred">Referred</option>
+            <option value="in_coordination">In Coordination</option>
+            <option value="completed">Completed</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label>Referral Reason (Why outside Guidance reach) <span class="req">*</span></label>
+      <textarea id="extRefReason" rows="2" class="form-control" style="width:100%;padding:10px;border-radius:8px;border:1.5px solid var(--border);box-sizing:border-box" placeholder="State the clinical, legal, medical, or child protection reason requiring external referral..."></textarea>
+    </div>
+
+    <div class="form-group">
+      <label>Guidance Officer's Remarks</label>
+      <textarea id="extRefRemarks" rows="2" class="form-control" style="width:100%;padding:10px;border-radius:8px;border:1.5px solid var(--border);box-sizing:border-box" placeholder="Initial guidance evaluation and handoff notes..."></textarea>
+    </div>
+
+    <div class="form-row" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="form-group">
+        <label>Follow-up Notes <span style="font-size:11px;font-weight:normal;color:var(--text-3)">(Step 5)</span></label>
+        <textarea id="extRefFollowup" rows="2" class="form-control" style="width:100%;padding:10px;border-radius:8px;border:1.5px solid var(--border);box-sizing:border-box" placeholder="Parent coordination or agency follow-up log..."></textarea>
+      </div>
+      <div class="form-group">
+        <label>Outcome <span style="font-size:11px;font-weight:normal;color:var(--text-3)">(Step 5)</span></label>
+        <textarea id="extRefOutcome" rows="2" class="form-control" style="width:100%;padding:10px;border-radius:8px;border:1.5px solid var(--border);box-sizing:border-box" placeholder="Documented final outcome (optional until completed)..."></textarea>
+      </div>
+    </div>
+
+    <div id="extRefErrMsg" class="error-msg" style="display:none;margin-bottom:12px"></div>
+
+    <div class="form-actions">
+      <button type="button" class="btn-secondary" onclick="closeExternalReferralModal()">Cancel</button>
+      <button type="button" class="btn-primary" id="btnSubmitExtRef" style="background:#c2410c;border-color:#9a3412" onclick="submitExternalReferral()">
+        <i class="fas fa-share-square"></i> Save External Referral
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+window._reachLastSuggestion = {};
+
+function getReachApiBase() {
+  const isDouble = window.location.pathname.includes('/gnhs-guidance/gnhs-guidance/');
+  const isSingle = !isDouble && window.location.pathname.startsWith('/gnhs-guidance/');
+  return (isDouble ? '/gnhs-guidance/gnhs-guidance' : (isSingle ? '/gnhs-guidance' : '')) + '/api/';
+}
+
+window.buildReachWorkflowHtml = function(sourceType, sourceId, refNumber, studentName, gradeSec, currentScope, extRef) {
+  const safeRef = escapeHtmlNotif(String(refNumber || ''));
+  const safeName = escapeHtmlNotif(String(studentName || 'Student'));
+  const safeGrade = escapeHtmlNotif(String(gradeSec || ''));
+  const escJs = s => String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+
+  let statusPill = '<span style="font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--bg);color:var(--text-3);border:1px solid var(--border)">Pending Evaluation</span>';
+  if (currentScope === 'outside_reach' || (extRef && extRef.destination)) {
+    const dest = escapeHtmlNotif((extRef && extRef.destination) || 'External Service');
+    const stLbl = (extRef && extRef.status) ? extRef.status.replace('_', ' ').toUpperCase() : 'REFERRED';
+    statusPill = '<span style="font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:#ffedd5;color:#c2410c;border:1px solid #fdba74"><i class="fas fa-share-square"></i> Outside Reach &rarr; ' + dest + ' (' + stLbl + ')</span>';
+  } else if (currentScope === 'within_reach') {
+    statusPill = '<span style="font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:#dcfce7;color:#15803d;border:1px solid #86efac"><i class="fas fa-check-circle"></i> 4A. Within Guidance Reach</span>';
+  }
+
+  return '<div id="reachWorkflowCard_' + sourceType + '_' + sourceId + '" style="margin-top:16px;margin-bottom:16px;padding:14px;border-radius:10px;background:var(--bg);border:1.5px solid var(--border)">'
+    + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">'
+    + '<strong style="font-size:12px;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-2);display:flex;align-items:center;gap:6px"><i class="fas fa-code-branch" style="color:var(--maroon)"></i> Guidance Reach Evaluation</strong>'
+    + statusPill
+    + '</div>'
+    + '<div style="font-size:12px;color:var(--text-3);margin-bottom:10px;line-height:1.45">Step 3: Analyze whether the Guidance Office can handle this concern internally (4A) or refer it to external personnel/agency (4B).</div>'
+    + '<button type="button" class="btn-sm-outline" id="btnAnalyzeReach_' + sourceType + '_' + sourceId + '" onclick="analyzeRecordReach(\'' + sourceType + '\', ' + Number(sourceId) + ')" style="width:100%;margin-bottom:10px;border-color:#2563eb;color:#2563eb;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;font-weight:700">'
+    + '<i class="fas fa-robot"></i> Analyze Concern Reach (Inside vs Outside)</button>'
+    + '<div id="reachAiResult_' + sourceType + '_' + sourceId + '" style="display:none;margin-bottom:10px;padding:10px 12px;border-radius:8px;font-size:12px;line-height:1.45"></div>'
+    + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'
+    + '<button type="button" class="btn-sm-outline" onclick="markWithinGuidanceReach(\'' + sourceType + '\', ' + Number(sourceId) + ')" style="border-color:#16a34a;color:#15803d;padding:8px 6px;font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:5px" title="4A. Handle inside Guidance Office"><i class="fas fa-check"></i> 4A. Within Reach</button>'
+    + '<button type="button" class="btn-sm-outline" onclick="openExternalReferralModal(\'' + sourceType + '\', ' + Number(sourceId) + ', \'' + escJs(refNumber) + '\', \'' + escJs(studentName) + '\', \'' + escJs(gradeSec) + '\')" style="border-color:#c2410c;color:#c2410c;padding:8px 6px;font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:5px" title="4B. Escalate & refer externally"><i class="fas fa-share-square"></i> 4B. Refer Externally</button>'
+    + '</div>'
+    + (extRef && extRef.destination ? '<div style="margin-top:8px;font-size:11.5px;color:var(--text-2);border-top:1px dashed var(--border);padding-top:8px"><strong>Reason:</strong> ' + escapeHtmlNotif(extRef.referral_reason || '') + ' &bull; <strong>Date:</strong> ' + escapeHtmlNotif(extRef.referral_date || '') + '</div>' : '')
+    + '</div>';
+};
+
+window.analyzeRecordReach = async function(sourceType, sourceId) {
+  const btn = document.getElementById('btnAnalyzeReach_' + sourceType + '_' + sourceId);
+  const box = document.getElementById('reachAiResult_' + sourceType + '_' + sourceId);
+  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Evaluating Reach...'; }
+  try {
+    const r = await fetch(getReachApiBase() + 'analyze_guidance_reach.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source_type: sourceType, source_id: sourceId })
+    });
+    const d = await r.json();
+    if (d.success) {
+      window._reachLastSuggestion[sourceType + '_' + sourceId] = d;
+      const isOut = (d.reach === 'outside_reach');
+      if (box) {
+        box.style.display = 'block';
+        box.style.background = isOut ? 'rgba(194,65,12,0.1)' : 'rgba(22,163,74,0.1)';
+        box.style.border = isOut ? '1px solid rgba(251,146,60,0.6)' : '1px solid rgba(74,222,128,0.6)';
+        box.innerHTML = '<div style="font-weight:800;margin-bottom:4px;color:' + (isOut ? '#c2410c' : '#15803d') + '">'
+          + '<i class="fas ' + (isOut ? 'fa-exclamation-triangle' : 'fa-check-circle') + '"></i> '
+          + (isOut ? 'Recommended: 4B. OUTSIDE Guidance Reach (Refer Externally)' : 'Recommended: 4A. WITHIN Guidance Reach (Handle Internally)')
+          + '</div>'
+          + '<div style="color:var(--text)">' + escapeHtmlNotif(d.analysis_summary || '') + '</div>'
+          + (isOut && d.suggested_destination ? '<div style="margin-top:5px;font-weight:700;color:#9a3412">Suggested Recipient: ' + escapeHtmlNotif(d.suggested_destination) + '</div>' : '');
+      }
+    } else if (typeof showToast === 'function') {
+      showToast(d.message || 'Unable to analyze reach.', 'error');
+    }
+  } catch (e) {
+    if (typeof showToast === 'function') showToast('Error running reach analysis.', 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-robot"></i> Re-Analyze Concern Reach'; }
+  }
+};
+
+window.markWithinGuidanceReach = async function(sourceType, sourceId) {
+  const key = sourceType + '_' + sourceId;
+  const remarks = (window._reachLastSuggestion[key] && window._reachLastSuggestion[key].suggested_remarks) || '';
+  try {
+    const r = await fetch(getReachApiBase() + 'external_referral.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'evaluate_within', source_type: sourceType, source_id: sourceId, guidance_remarks: remarks })
+    });
+    const d = await r.json();
+    if (d.success) {
+      if (typeof showToast === 'function') showToast(d.message || 'Marked Within Guidance Reach!', 'success');
+      setTimeout(() => location.reload(), 250);
+    } else if (typeof showToast === 'function') {
+      showToast(d.message || 'Failed to update evaluation.', 'error');
+    }
+  } catch (e) {
+    if (typeof showToast === 'function') showToast('Network error updating reach decision.', 'error');
+  }
+};
+
+window.toggleCustomExtDest = function(val) {
+  const grp = document.getElementById('extRefCustomDestGroup');
+  if (grp) grp.style.display = (val === '__custom__') ? 'block' : 'none';
+};
+
+window.openExternalReferralModal = async function(sourceType, sourceId, refNumber, studentName, gradeSec) {
+  document.getElementById('extRefSourceType').value = sourceType;
+  document.getElementById('extRefSourceId').value = sourceId;
+  document.getElementById('extRefModalSub').textContent = (sourceType === 'case' ? 'Student Concern #' : 'Teacher Referral #') + refNumber + ' — ' + studentName + (gradeSec ? ' (' + gradeSec + ')' : '');
+  document.getElementById('extRefErrMsg').style.display = 'none';
+
+  const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  document.getElementById('extRefDate').value = todayStr;
+  document.getElementById('extRefRecipientName').value = '';
+  document.getElementById('extRefStatus').value = 'referred';
+  document.getElementById('extRefReason').value = '';
+  document.getElementById('extRefRemarks').value = '';
+  document.getElementById('extRefFollowup').value = '';
+  document.getElementById('extRefOutcome').value = '';
+  document.getElementById('extRefAiAnalysis').value = '';
+  document.getElementById('extRefCustomDestGroup').style.display = 'none';
+  document.getElementById('extRefCustomDest').value = '';
+
+  const ai = window._reachLastSuggestion[sourceType + '_' + sourceId];
+  const hintBox = document.getElementById('extRefAiHintBox');
+  if (ai && hintBox) {
+    hintBox.style.display = 'block';
+    hintBox.innerHTML = '<strong><i class="fas fa-magic"></i> AI Reach Evaluation:</strong> ' + escapeHtmlNotif(ai.analysis_summary || '');
+    document.getElementById('extRefAiAnalysis').value = ai.analysis_summary || '';
+    if (ai.suggested_reason) document.getElementById('extRefReason').value = ai.suggested_reason;
+    if (ai.suggested_remarks) document.getElementById('extRefRemarks').value = ai.suggested_remarks;
+    if (ai.suggested_destination) {
+      const sel = document.getElementById('extRefDestinationSel');
+      const opt = Array.from(sel.options).find(o => o.value === ai.suggested_destination);
+      if (opt) sel.value = opt.value;
+    }
+  } else if (hintBox) {
+    hintBox.style.display = 'none';
+  }
+
+  // Load saved external referral if it already exists
+  try {
+    const r = await fetch(getReachApiBase() + 'external_referral.php?source_type=' + encodeURIComponent(sourceType) + '&source_id=' + encodeURIComponent(sourceId) + '&_t=' + Date.now());
+    const d = await r.json();
+    if (d.success && d.external_referral) {
+      const er = d.external_referral;
+      const sel = document.getElementById('extRefDestinationSel');
+      const opt = Array.from(sel.options).find(o => o.value === er.destination);
+      if (opt) {
+        sel.value = opt.value;
+        document.getElementById('extRefCustomDestGroup').style.display = 'none';
+      } else if (er.destination) {
+        sel.value = '__custom__';
+        document.getElementById('extRefCustomDestGroup').style.display = 'block';
+        document.getElementById('extRefCustomDest').value = er.destination;
+      }
+      if (er.referral_date) document.getElementById('extRefDate').value = er.referral_date;
+      document.getElementById('extRefRecipientName').value = er.recipient_name || '';
+      document.getElementById('extRefStatus').value = er.status || 'referred';
+      document.getElementById('extRefReason').value = er.referral_reason || '';
+      document.getElementById('extRefRemarks').value = er.guidance_remarks || '';
+      document.getElementById('extRefFollowup').value = er.followup_notes || '';
+      document.getElementById('extRefOutcome').value = er.outcome || '';
+    }
+  } catch (e) {}
+
+  const m = document.getElementById('extReferralModal');
+  if (m) {
+    if (m.parentElement !== document.body) document.body.appendChild(m);
+    m.classList.remove('hidden');
+    m.style.display = 'flex';
+  }
+};
+
+window.closeExternalReferralModal = function() {
+  const m = document.getElementById('extReferralModal');
+  if (m) {
+    m.classList.add('hidden');
+    m.style.display = 'none';
+  }
+};
+
+window.submitExternalReferral = async function() {
+  const errEl = document.getElementById('extRefErrMsg');
+  errEl.style.display = 'none';
+  const selDest = document.getElementById('extRefDestinationSel').value;
+  const destination = selDest === '__custom__' ? document.getElementById('extRefCustomDest').value.trim() : selDest;
+  const payload = {
+    action: 'save_referral',
+    source_type: document.getElementById('extRefSourceType').value,
+    source_id: document.getElementById('extRefSourceId').value,
+    destination: destination,
+    recipient_name: document.getElementById('extRefRecipientName').value.trim(),
+    referral_date: document.getElementById('extRefDate').value,
+    status: document.getElementById('extRefStatus').value,
+    referral_reason: document.getElementById('extRefReason').value.trim(),
+    guidance_remarks: document.getElementById('extRefRemarks').value.trim(),
+    followup_notes: document.getElementById('extRefFollowup').value.trim(),
+    outcome: document.getElementById('extRefOutcome').value.trim(),
+    ai_analysis: document.getElementById('extRefAiAnalysis').value.trim()
+  };
+
+  if (!payload.destination || !payload.referral_date || !payload.referral_reason) {
+    errEl.textContent = 'Please provide destination/authorized recipient, referral date, and referral reason.';
+    errEl.style.display = 'block';
+    return;
+  }
+
+  const btn = document.getElementById('btnSubmitExtRef');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Saving...';
+  try {
+    const r = await fetch(getReachApiBase() + 'external_referral.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    if (d.success) {
+      if (typeof showToast === 'function') showToast(d.message || 'External referral recorded!', 'success');
+      closeExternalReferralModal();
+      setTimeout(() => location.reload(), 250);
+    } else {
+      errEl.textContent = d.message || 'Failed to save external referral.';
+      errEl.style.display = 'block';
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fas fa-share-square"></i> Save External Referral';
+    }
+  } catch (e) {
+    errEl.textContent = 'Network error saving external referral.';
+    errEl.style.display = 'block';
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fas fa-share-square"></i> Save External Referral';
+  }
+};
+</script>
+<?php endif; ?>
 </body>
 </html>
 <?php

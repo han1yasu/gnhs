@@ -39,7 +39,7 @@ function getDB(): PDO {
         } catch(Exception $e) {}
 
         // Run heavy schema/data migrations only once per environment
-        $schemaFlag = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'gnhs_schema_v5_' . md5(__DIR__ . DB_NAME) . '.flag';
+        $schemaFlag = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'gnhs_schema_v6_' . md5(__DIR__ . DB_NAME) . '.flag';
         if (!file_exists($schemaFlag)) {
         // Ensure database timestamps match Philippine Standard Time (PHT, UTC+8)
         try {
@@ -90,6 +90,7 @@ function getDB(): PDO {
         try { $pdo->exec("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS reopen_reason TEXT DEFAULT NULL"); } catch(Exception $e){}
         try { $pdo->exec("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS reopened_at DATETIME DEFAULT NULL"); } catch(Exception $e){}
         try { ensureReferralNotesTable($pdo); } catch(Exception $e){}
+        try { ensureExternalReferralsTable($pdo); } catch(Exception $e){}
         try {
             $m2 = $pdo->query("SELECT 1 FROM system_migrations WHERE migration_key = 'cleanup_statuses_and_admins_v3'")->fetch();
             if (!$m2) {
@@ -227,6 +228,40 @@ function ensureReferralNotesTable(PDO $db): void {
         INDEX(referral_id),
         INDEX(author_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+    $done = true;
+}
+
+function ensureExternalReferralsTable(PDO $db): void {
+    static $done = false;
+    if ($done) return;
+    $db->exec("CREATE TABLE IF NOT EXISTS external_referrals (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        source_type VARCHAR(20) NOT NULL,
+        source_id INT NOT NULL,
+        reference_number VARCHAR(50) NOT NULL,
+        student_id INT DEFAULT NULL,
+        student_name VARCHAR(150) NOT NULL,
+        grade_section VARCHAR(100) DEFAULT NULL,
+        reach_decision VARCHAR(30) NOT NULL DEFAULT 'outside_reach',
+        referral_reason TEXT NOT NULL,
+        destination VARCHAR(180) NOT NULL,
+        recipient_name VARCHAR(180) DEFAULT NULL,
+        referral_date DATE NOT NULL,
+        guidance_remarks TEXT DEFAULT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'referred',
+        followup_notes TEXT DEFAULT NULL,
+        outcome TEXT DEFAULT NULL,
+        ai_analysis TEXT DEFAULT NULL,
+        created_by INT NOT NULL,
+        updated_by INT DEFAULT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_source (source_type, source_id),
+        INDEX(status),
+        INDEX(referral_date)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    try { $db->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS guidance_scope VARCHAR(30) DEFAULT NULL"); } catch (Exception $e) {}
+    try { $db->exec("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS guidance_scope VARCHAR(30) DEFAULT NULL"); } catch (Exception $e) {}
     $done = true;
 }
 

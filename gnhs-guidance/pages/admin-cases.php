@@ -3,6 +3,7 @@ require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/layout.php';
 $user = requireLogin('admin');
 $db   = getDB();
+ensureExternalReferralsTable($db);
 
 $filterStatus   = $_GET['status']   ?? '';
 $filterPriority = $_GET['priority'] ?? '';
@@ -68,8 +69,10 @@ if ($search) {
 
 $cases = $db->query("SELECT c.*,
     CASE WHEN c.is_anonymous=1 THEN 'Anonymous' ELSE CONCAT(s.first_name,' ',s.last_name) END AS student_name,
-    CASE WHEN c.is_anonymous=1 THEN 'Confidential' ELSE s.grade_section END AS grade_section
+    CASE WHEN c.is_anonymous=1 THEN 'Confidential' ELSE s.grade_section END AS grade_section,
+    er.destination AS ext_destination, er.status AS ext_status
     FROM cases c LEFT JOIN users s ON c.student_id=s.id
+    LEFT JOIN external_referrals er ON er.source_type='case' AND er.source_id=c.id
     $where ORDER BY c.submitted_at DESC, c.id DESC")->fetchAll();
 
 if (!function_exists('badge')) {
@@ -130,6 +133,12 @@ foreach ($cases as $c) {
     }
     if ($isPeer) {
         $mediaBadges .= "<span class='badge-witness' style='background:#fdf2f8;color:#be185d;border-color:#fbcfe8' title='Peer Report: submitted on behalf of another student'><i class='fas fa-hand-holding-heart'></i> Peer</span>";
+    }
+    if (($c['guidance_scope'] ?? '') === 'outside_reach' || !empty($c['ext_destination'])) {
+        $destShort = htmlspecialchars($c['ext_destination'] ?: 'External Service');
+        $mediaBadges .= "<span class='badge-witness' style='background:#ffedd5;color:#c2410c;border-color:#fdba74' title='Outside Guidance Reach — Referred to {$destShort}'><i class='fas fa-share-square'></i> Outside Reach: {$destShort}</span>";
+    } elseif (($c['guidance_scope'] ?? '') === 'within_reach') {
+        $mediaBadges .= "<span class='badge-witness' style='background:#dcfce7;color:#15803d;border-color:#86efac' title='Evaluated Within Guidance Reach'><i class='fas fa-check-circle'></i> Within Reach</span>";
     }
     $date = date('M d, Y', strtotime($c['submitted_at']));
 

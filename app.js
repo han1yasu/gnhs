@@ -1028,7 +1028,7 @@ async function openCaseReview(caseId, caseNum, status, priority, subject, descri
   try {
     const res = await fetch(gnhsApi('get_case.php?id=' + caseId + '&_t=' + Date.now()), { cache: 'no-store' });
     const d   = await res.json();
-    if (d.success) buildReviewModal(d.case, d.notes, d.session);
+    if (d.success) buildReviewModal(d.case, d.notes, d.session, d.external_referral || null);
     else {
       // Fallback to passed params if API fails
       buildReviewModal({
@@ -1258,7 +1258,7 @@ let _currentReviewSession = null;
 let _originalCaseStatus = 'pending';
 let _selectedReviewProcess = 'Settled through Counseling Session';
 
-function buildReviewModal(c, notes, session) {
+function buildReviewModal(c, notes, session, externalRef = null) {
   _currentReviewCase = c;
   _currentReviewSession = session;
   _originalCaseStatus = c.status || 'pending';
@@ -1468,6 +1468,7 @@ function buildReviewModal(c, notes, session) {
           <i class="fas fa-chalkboard-teacher"></i> Message Teacher
         </button>
       </div>
+      ${typeof window.buildReachWorkflowHtml === 'function' ? window.buildReachWorkflowHtml('case', c.id || _activeCaseId, c.case_number || '', c.student_name || 'Student', c.grade_section || '', c.guidance_scope || '', externalRef) : ''}
       <div class="review-actions">
         <button class="btn-secondary" onclick="$('caseReviewModal').classList.add('hidden')">Cancel</button>
         <button class="btn-primary" id="saveCaseBtn" onclick="saveCase()"><i class="fas fa-save"></i> Save Status</button>

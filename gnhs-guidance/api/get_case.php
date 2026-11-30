@@ -8,6 +8,7 @@ if (!$id) jsonOut(['success'=>false,'message'=>'Case ID required.']);
 
 try {
     $db = getDB();
+    ensureExternalReferralsTable($db);
     $stmt = $db->prepare("SELECT c.*,
         CASE WHEN c.is_anonymous=1 THEN 'Anonymous Student' ELSE CONCAT(s.first_name,' ',s.last_name) END AS student_name,
         CASE WHEN c.is_anonymous=1 THEN '—' ELSE s.grade_section END AS grade_section,
@@ -59,7 +60,11 @@ try {
         $session = false;
     }
 
-    jsonOut(['success'=>true,'case'=>$case,'notes'=>$notes,'session'=>$session]);
+    $extStmt = $db->prepare("SELECT * FROM external_referrals WHERE source_type='case' AND source_id=? LIMIT 1");
+    $extStmt->execute([$id]);
+    $externalReferral = $extStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+
+    jsonOut(['success'=>true,'case'=>$case,'notes'=>$notes,'session'=>$session,'external_referral'=>$externalReferral]);
 } catch (Exception $e) {
     jsonOut(['success'=>false,'message'=>$e->getMessage()],500);
 }

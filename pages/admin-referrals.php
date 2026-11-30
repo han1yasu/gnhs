@@ -3,6 +3,7 @@ require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/layout.php';
 $user = requireLogin('admin');
 $db   = getDB();
+ensureExternalReferralsTable($db);
 
 $filterStatus  = $_GET['status']  ?? '';
 $filterUrgency = $_GET['urgency'] ?? '';
@@ -31,9 +32,13 @@ if ($search) {
 }
 
 $refs = $db->query("SELECT r.*, CONCAT(t.first_name,' ',t.last_name) AS teacher_name, t.email AS teacher_email,
-    cs.id AS session_id, cs.session_date, cs.session_type, cs.location, cs.meeting_link, cs.status AS session_status
+    cs.id AS session_id, cs.session_date, cs.session_type, cs.location, cs.meeting_link, cs.status AS session_status,
+    er.destination AS ext_destination, er.status AS ext_status, er.referral_reason AS ext_reason,
+    er.recipient_name AS ext_recipient, er.referral_date AS ext_date, er.guidance_remarks AS ext_remarks,
+    er.followup_notes AS ext_followup, er.outcome AS ext_outcome
     FROM referrals r 
     JOIN users t ON r.teacher_id=t.id
+    LEFT JOIN external_referrals er ON er.source_type='referral' AND er.source_id=r.id
     LEFT JOIN counseling_sessions cs ON cs.id = (
         SELECT id FROM counseling_sessions 
         WHERE referral_id = r.id AND status IN ('scheduled', 'in_progress', 'ongoing') 
@@ -66,6 +71,12 @@ foreach ($refs as $r) {
     $reopenBadge = !empty($r['reopen_reason'])
         ? " <span class='badge-witness' style='background:#fdf4ff;color:#7e22ce;border-color:#e9d5ff;margin-left:6px' title='".htmlspecialchars($r['reopen_reason'], ENT_QUOTES)."'><i class='fas fa-undo'></i> Reopened</span>"
         : '';
+    if (($r['guidance_scope'] ?? '') === 'outside_reach' || !empty($r['ext_destination'])) {
+        $destShort = htmlspecialchars($r['ext_destination'] ?: 'External Service');
+        $reopenBadge .= " <span class='badge-witness' style='background:#ffedd5;color:#c2410c;border-color:#fdba74;margin-left:4px' title='Outside Guidance Reach — Referred to {$destShort}'><i class='fas fa-share-square'></i> Outside Reach</span>";
+    } elseif (($r['guidance_scope'] ?? '') === 'within_reach') {
+        $reopenBadge .= " <span class='badge-witness' style='background:#dcfce7;color:#15803d;border-color:#86efac;margin-left:4px' title='Evaluated Within Guidance Reach'><i class='fas fa-check-circle'></i> Within Reach</span>";
+    }
     $refData  = json_encode([
         'id'           => (int)$r['id'],
         'ref_number'   => $r['ref_number'],
@@ -74,6 +85,17 @@ foreach ($refs as $r) {
         'concern_type' => $r['concern_type'],
         'urgency'      => $r['urgency'],
         'status'       => $r['status'],
+        'guidance_scope'=> $r['guidance_scope'] ?? '',
+        'external_referral' => !empty($r['ext_destination']) ? [
+            'destination'     => $r['ext_destination'],
+            'status'          => $r['ext_status'],
+            'referral_reason' => $r['ext_reason'],
+            'recipient_name'  => $r['ext_recipient'],
+            'referral_date'   => $r['ext_date'],
+            'guidance_remarks'=> $r['ext_remarks'],
+            'followup_notes'  => $r['ext_followup'],
+            'outcome'         => $r['ext_outcome'],
+        ] : null,
         'observations' => $r['observations'],
         'ai_summary'   => $r['ai_summary'] ?? null,
         'reopen_reason'=> $r['reopen_reason'] ?? null,
@@ -435,6 +457,8 @@ function openRefModal(btn) {
             <i class="fas fa-calendar-plus"></i> ${ref.session_id ? "Reschedule / Set Session" : "Set Schedule (Counseling)"}
           </button>
         </div>
+
+        ${typeof window.buildReachWorkflowHtml === "function" ? window.buildReachWorkflowHtml("referral", ref.id, ref.ref_number || "", ref.student_name || "Student", ref.grade_section || "", ref.guidance_scope || "", ref.external_referral || null) : ""}
 
         <div class="review-actions" style="margin-top:16px;display:flex;gap:10px;">
           <button class="btn-secondary" style="flex:1" onclick="document.getElementById(\'refModal\').classList.add(\'hidden\')"><i class="fas fa-times"></i> Cancel</button>

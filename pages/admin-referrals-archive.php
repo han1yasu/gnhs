@@ -30,6 +30,33 @@ $refs = $db->query("SELECT r.*, CONCAT(t.first_name,' ',t.last_name) AS teacher_
     FROM referrals r JOIN users t ON r.teacher_id=t.id
     $where ORDER BY r.submitted_at DESC, r.id DESC")->fetchAll();
 
+// Map latest resolving guidance officer & session recommendations/notes for PDF proof export
+$refAuditMap = [];
+$refSessionMap = [];
+if (!empty($refs)) {
+    try {
+        $refIds = array_map(fn($x) => (int)$x['id'], $refs);
+        $inList = implode(',', $refIds);
+        $audRows = $db->query("SELECT target_id, actor_name, actor_role, created_at FROM audit_logs WHERE target_type='referral' AND target_id IN ({$inList}) ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC);
+        $roleLabels = ['super_admin' => 'School Administrator / Principal', 'admin' => 'Guidance Counselor', 'teacher' => 'Teacher'];
+        foreach ($audRows as $ar) {
+            $refAuditMap[(int)$ar['target_id']] = [
+                'name' => $ar['actor_name'],
+                'role' => $roleLabels[$ar['actor_role'] ?? ''] ?? 'Guidance Counselor',
+                'date' => $ar['created_at'] ? date('M d, Y g:i A', strtotime($ar['created_at'])) : ''
+            ];
+        }
+        $sessRows = $db->query("SELECT referral_id, notes, recommendations, ended_at FROM counseling_sessions WHERE referral_id IN ({$inList}) AND deleted_at IS NULL ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($sessRows as $sr) {
+            $rid = (int)$sr['referral_id'];
+            if (!isset($refSessionMap[$rid])) {
+                $sr = decryptRowFields($sr, ['notes', 'recommendations']);
+                $refSessionMap[$rid] = $sr;
+            }
+        }
+    } catch (Exception $e) {}
+}
+
 $teachersList = $db->query("SELECT id, CONCAT(first_name,' ',last_name) AS name FROM users WHERE role='teacher' ORDER BY first_name ASC")->fetchAll();
 
 function urgencyBadge(string $u): string {
@@ -43,22 +70,30 @@ function statusBadge(string $s): string {
 
 $rows = '';
 foreach ($refs as $r) {
+    $rid      = (int)$r['id'];
     $rawType  = strtolower($r['concern_type']);
     $type     = ucfirst(str_replace('_',' ',$r['concern_type']));
     $date     = date('M d, Y', strtotime($r['submitted_at']));
+    $audInfo  = $refAuditMap[$rid] ?? null;
+    $sessInfo = $refSessionMap[$rid] ?? null;
     $refData  = json_encode([
-        'id'           => (int)$r['id'],
-        'ref_number'   => $r['ref_number'],
-        'student_name' => $r['student_name'],
-        'grade_section'=> $r['grade_section'],
-        'concern_type' => $r['concern_type'],
-        'urgency'      => $r['urgency'],
-        'status'       => $r['status'],
-        'observations' => $r['observations'],
-        'ai_summary'   => $r['ai_summary'] ?? null,
-        'teacher_name' => $r['teacher_name'],
-        'teacher_email'=> $r['teacher_email'] ?? '',
-        'submitted_at' => date('M d, Y g:i A', strtotime($r['submitted_at'])),
+        'id'              => $rid,
+        'ref_number'      => $r['ref_number'],
+        'student_name'    => $r['student_name'],
+        'grade_section'   => $r['grade_section'],
+        'concern_type'    => $r['concern_type'],
+        'urgency'         => $r['urgency'],
+        'status'          => $r['status'],
+        'observations'    => $r['observations'],
+        'ai_summary'      => $r['ai_summary'] ?? null,
+        'teacher_name'    => $r['teacher_name'],
+        'teacher_email'   => $r['teacher_email'] ?? '',
+        'submitted_at'    => date('M d, Y g:i A', strtotime($r['submitted_at'])),
+        'resolved_by_name'=> $audInfo['name'] ?? null,
+        'resolved_by_role'=> $audInfo['role'] ?? 'Guidance Counselor',
+        'resolved_at'     => $audInfo['date'] ?? (!empty($sessInfo['ended_at']) ? date('M d, Y g:i A', strtotime($sessInfo['ended_at'])) : $date),
+        'session_notes'   => $sessInfo['notes'] ?? '',
+        'recommendations' => $sessInfo['recommendations'] ?? '',
     ], JSON_HEX_QUOT | JSON_HEX_APOS);
 
     $searchTokens = [
@@ -370,6 +405,7 @@ document.addEventListener("DOMContentLoaded", function() {
 
 function openArchivedRefModal(btn) {
   const ref = JSON.parse(btn.getAttribute("data-ref"));
+  window._archivedRefCurrent = ref;
   const urgMap   = {urgent:"priority-high", moderate:"priority-medium", low:"priority-low"};
   const typeLabel = ref.concern_type.replace(/_/g," ").replace(/\b\w/g, l=>l.toUpperCase());
 
@@ -427,8 +463,8 @@ function openArchivedRefModal(btn) {
             <i class="fas fa-comments"></i> View Chat History
           </button>
 
-          <button type="button" class="btn-sm-outline" style="width:100%;display:flex;align-items:center;justify-content:center;gap:8px;padding:8px;" onclick="printArchivedSlip(${ref.id})">
-            <i class="fas fa-print"></i> Print Referral Slip
+          <button type="button" class="btn-sm-outline" style="width:100%;border-color:#dc2626;color:#dc2626;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;padding:8px;" onclick="printArchivedSlip(${ref.id})">
+            <i class="fas fa-file-pdf"></i> Save as PDF / Print Slip
           </button>
 
           <div style="border-top:1px solid var(--border);margin-top:8px;padding-top:12px;">
@@ -544,7 +580,47 @@ async function submitReopenArchivedReferral() {
 }
 
 function printArchivedSlip(id) {
-  window.print();
+  const ref = window._archivedRefCurrent;
+  if (!ref || typeof window.openPrintableGuidancePdfReport !== "function") {
+    window.print();
+    return;
+  }
+  const typeLabel = (ref.concern_type || "").replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase());
+  const initiatorRole = ref.teacher_email ? ("Referring Teacher (" + ref.teacher_email + ")") : "Referring Faculty / Teacher";
+  window.openPrintableGuidancePdfReport({
+    pdfFileName: "GNHS_Archived_Referral_" + (ref.ref_number || id),
+    refNumber: ref.ref_number || "",
+    docTitle: "Official Archived Student Referral & Counseling Action Slip",
+    docSubtitle: "Preserved Guidance Referral Record for Institutional Proof",
+    submittedAt: ref.submitted_at || "—",
+    resolvedAt: ref.resolved_at || "—",
+    meta: [
+      { label: "Student Referred", value: ref.student_name || "—" },
+      { label: "Grade & Section", value: ref.grade_section || "—" },
+      { label: "Concern Category", value: typeLabel || "—" },
+      { label: "Urgency Level", value: String(ref.urgency || "moderate").toUpperCase() },
+      { label: "Status", value: String(ref.status || "resolved").toUpperCase() },
+      { label: "Date Submitted", value: ref.submitted_at || "—" },
+      { label: "Date Resolved", value: ref.resolved_at || "—" },
+      { label: "Referring Teacher", value: ref.teacher_name || "—" }
+    ],
+    sections: [
+      { title: "AI Referral Intake Summary", body: ref.ai_summary || "", accentColor: "#2563eb", borderColor: "#bfdbfe", bgColor: "#eff6ff" },
+      { title: "Teacher\x27s Observations / Reason for Referral", body: ref.observations || "", accentColor: "#550000", borderColor: "#e5e7eb", bgColor: "#f9fafb" },
+      { title: "Guidance Counseling Notes & Conclusion", body: ref.session_notes || "", accentColor: "#15803d", borderColor: "#86efac", bgColor: "#f0fdf4" },
+      { title: "Guidance Recommendations / Advice", body: ref.recommendations || "", accentColor: "#1d4ed8", borderColor: "#bfdbfe", bgColor: "#f8fafc" }
+    ],
+    signatures: {
+      initiatorName: ref.teacher_name || "Referring Teacher",
+      initiatorRole: initiatorRole,
+      initiatorDate: ref.submitted_at || "—",
+      counselorName: ref.resolved_by_name || (window.currentUserName || "Guidance Counselor"),
+      counselorRole: ref.resolved_by_role || "Guidance Counselor",
+      counselorDate: ref.resolved_at || "—",
+      verifierName: "Office of the School Principal / Guidance Head",
+      verifierRole: "Noted & Verified By"
+    }
+  });
 }
 </script>
 ';

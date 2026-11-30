@@ -381,6 +381,7 @@ document.addEventListener("DOMContentLoaded", function() {
 
 function openRefModal(btn) {
   const ref = JSON.parse(btn.getAttribute("data-ref"));
+  window._activeRefCurrent = ref;
   const urgMap   = {urgent:"priority-high", moderate:"priority-medium", low:"priority-low"};
   const statLabel = {pending:"Pending", ongoing:"Ongoing", resolved:"Resolved"};
   const typeLabel = ref.concern_type.replace(/_/g," ").replace(/\b\w/g, l=>l.toUpperCase());
@@ -464,9 +465,12 @@ function openRefModal(btn) {
           <button class="btn-secondary" style="flex:1" onclick="document.getElementById(\'refModal\').classList.add(\'hidden\')"><i class="fas fa-times"></i> Cancel</button>
           <button class="btn-primary" style="flex:1" id="saveRefBtn" onclick="updateRefStatus(${ref.id})"><i class="fas fa-save"></i> Save</button>
         </div>
-        <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:12px;">
+        <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:8px">
           <button type="button" class="btn-sm-outline" style="width:100%;border-color:#16a34a;color:#16a34a;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;" onclick="archiveReferralDirect(${ref.id})">
             <i class="fas fa-check-circle"></i> Mark Resolved & Archive
+          </button>
+          <button type="button" class="btn-sm-outline" style="width:100%;border-color:#dc2626;color:#dc2626;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;" onclick="printActiveRefPdf()">
+            <i class="fas fa-file-pdf"></i> Save as PDF / Print Slip
           </button>
         </div>
       </div>
@@ -629,9 +633,51 @@ async function submitScheduleReferral() {
     }
   } catch(e) {
     showToast("Error scheduling session.", "error");
-    btn.disabled = false;
-    btn.innerHTML = "<i class=\"fas fa-calendar-check\"></i> Set Schedule";
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = "<i class=\"fas fa-calendar-check\"></i> Set Schedule";
+    }
   }
+}
+
+function printActiveRefPdf() {
+  const ref = window._activeRefCurrent;
+  if (!ref || typeof window.openPrintableGuidancePdfReport !== "function") return;
+  const typeLabel = (ref.concern_type || "").replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase());
+  const initiatorRole = ref.teacher_email ? ("Referring Teacher (" + ref.teacher_email + ")") : "Referring Faculty / Teacher";
+  window.openPrintableGuidancePdfReport({
+    pdfFileName: "GNHS_Referral_" + (ref.ref_number || ref.id),
+    refNumber: ref.ref_number || "",
+    docTitle: "Official Student Guidance Referral Slip",
+    docSubtitle: "Guinayang National High School Guidance Office Documentation",
+    submittedAt: ref.submitted_at || "—",
+    resolvedAt: "Pending / Ongoing Guidance Action",
+    meta: [
+      { label: "Student Referred", value: ref.student_name || "—" },
+      { label: "Grade & Section", value: ref.grade_section || "—" },
+      { label: "Concern Category", value: typeLabel || "—" },
+      { label: "Urgency Level", value: String(ref.urgency || "moderate").toUpperCase() },
+      { label: "Current Status", value: String(ref.status || "pending").toUpperCase() },
+      { label: "Date Submitted", value: ref.submitted_at || "—" },
+      { label: "Referring Teacher", value: ref.teacher_name || "—" },
+      { label: "Counselor on Duty", value: window.currentUserName || "Guidance Officer" }
+    ],
+    sections: [
+      { title: "AI Referral Intake Summary", body: ref.ai_summary || "", accentColor: "#2563eb", borderColor: "#bfdbfe", bgColor: "#eff6ff" },
+      { title: "Teacher\x27s Observations / Reason for Referral", body: ref.observations || "", accentColor: "#550000", borderColor: "#e5e7eb", bgColor: "#f9fafb" },
+      { title: "Counselor Reopen Reason", body: ref.reopen_reason || "", accentColor: "#7e22ce", borderColor: "#d8b4fe", bgColor: "#fdf4ff" }
+    ],
+    signatures: {
+      initiatorName: ref.teacher_name || "Referring Teacher",
+      initiatorRole: initiatorRole,
+      initiatorDate: ref.submitted_at || "—",
+      counselorName: window.currentUserName || "Guidance Counselor",
+      counselorRole: "Attending Guidance Counselor / Officer",
+      counselorDate: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+      verifierName: "Office of the School Principal / Guidance Head",
+      verifierRole: "Noted & Verified By"
+    }
+  });
 }
 </script>';
 

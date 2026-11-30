@@ -77,6 +77,20 @@ try {
     $extStmt->execute([$id]);
     $externalReferral = $extStmt->fetch(PDO::FETCH_ASSOC) ?: null;
 
+    // Fetch counselor / officer who resolved or last actioned the case for PDF/Print proof signatures
+    $case['resolved_by_name'] = $case['assigned_counselor'] ?: null;
+    $case['resolved_by_role'] = $case['assigned_counselor'] ? 'Guidance Counselor' : null;
+    try {
+        $audStmt = $db->prepare("SELECT actor_name, actor_role, created_at FROM audit_logs WHERE target_type='case' AND target_id=? AND action IN ('RESOLVE_CASE','RESOLVE_COUNSELING_SESSION','UPDATE_CASE_STATUS') ORDER BY id DESC LIMIT 1");
+        $audStmt->execute([$id]);
+        $audRow = $audStmt->fetch(PDO::FETCH_ASSOC);
+        if ($audRow && !empty($audRow['actor_name'])) {
+            $case['resolved_by_name'] = $audRow['actor_name'];
+            $roleMap = ['super_admin' => 'School Administrator / Principal', 'admin' => 'Guidance Counselor', 'teacher' => 'Teacher'];
+            $case['resolved_by_role'] = $roleMap[$audRow['actor_role'] ?? ''] ?? 'Guidance Counselor';
+        }
+    } catch (Exception $e) {}
+
     jsonOut(['success'=>true,'case'=>$case,'notes'=>$notes,'session'=>$session,'external_referral'=>$externalReferral]);
 } catch (Exception $e) {
     jsonOut(['success'=>false,'message'=>$e->getMessage()],500);

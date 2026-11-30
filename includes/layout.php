@@ -1181,7 +1181,13 @@ async function markAllRead() {
   } catch (e) {}
   document.getElementById('notifDot')?.classList.add('hidden');
   document.querySelectorAll('.notif-item.unread').forEach(function(el){ el.classList.remove('unread'); });
-  currentNotifsList.forEach(function(item){ item.is_read = 1; });
+  currentNotifsList.forEach(function(item){
+    if (item && item.id) addDismissedUrgentId(item.id);
+    item.is_read = 1;
+  });
+  saveActiveUrgentPopupsList([]);
+  const cont = document.getElementById('urgentRightPopupContainer');
+  if (cont) cont.innerHTML = '';
   location.reload();
 }
 
@@ -1345,6 +1351,51 @@ function renderUrgentRightPopupCard(notif) {
   container.prepend(card);
 }
 
+function getUrgentDismissedStorageKey() {
+  return 'gnhs_dismissed_urgent_ids_' + <?= json_encode((int)($user['id'] ?? 0)) ?>;
+}
+
+function getDismissedUrgentIds() {
+  try {
+    const raw = localStorage.getItem(getUrgentDismissedStorageKey());
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.map(Number) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function addDismissedUrgentId(id) {
+  try {
+    const numId = Number(id);
+    if (!numId) return;
+    const set = new Set(getDismissedUrgentIds());
+    set.add(numId);
+    const trimmed = Array.from(set).slice(-120);
+    localStorage.setItem(getUrgentDismissedStorageKey(), JSON.stringify(trimmed));
+  } catch (e) {}
+}
+
+function getPlayedChimeIds() {
+  try {
+    const uid = <?= json_encode((int)($user['id'] ?? 0)) ?>;
+    const raw = sessionStorage.getItem('gnhs_chime_played_ids_' + uid);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.map(Number) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function addPlayedChimeId(id) {
+  try {
+    const uid = <?= json_encode((int)($user['id'] ?? 0)) ?>;
+    const set = new Set(getPlayedChimeIds());
+    set.add(Number(id));
+    sessionStorage.setItem('gnhs_chime_played_ids_' + uid, JSON.stringify(Array.from(set).slice(-120)));
+  } catch (e) {}
+}
+
 function showUrgentCasePopup(notif, playChime = true) {
   if (!notif || !notif.id) return;
   const current = getActiveUrgentPopupsList().filter(x => Number(x.id) !== Number(notif.id));
@@ -1361,6 +1412,7 @@ function showUrgentCasePopup(notif, playChime = true) {
 }
 
 window.dismissUrgentRightPopup = function(notifId) {
+  addDismissedUrgentId(notifId);
   const card = document.getElementById('urgent-right-card-' + notifId);
   if (card) card.remove();
   const remaining = getActiveUrgentPopupsList().filter(x => Number(x.id) !== Number(notifId));
@@ -1368,11 +1420,14 @@ window.dismissUrgentRightPopup = function(notifId) {
 };
 
 window.reviewUrgentRightPopup = async function(notifId) {
+  addDismissedUrgentId(notifId);
   const list = getActiveUrgentPopupsList();
   const n = list.find(x => Number(x.id) === Number(notifId))
     || currentNotifsList.find(x => Number(x.id) === Number(notifId))
     || { id: notifId, title: '', message: '', type: 'case_update' };
-  dismissUrgentRightPopup(notifId);
+  const card = document.getElementById('urgent-right-card-' + notifId);
+  if (card) card.remove();
+  saveActiveUrgentPopupsList(list.filter(x => Number(x.id) !== Number(notifId)));
   try {
     await fetch(getNotifApiUrl('?mark_id=' + encodeURIComponent(notifId)));
   } catch (e) {}
@@ -1386,7 +1441,9 @@ window.reviewUrgentRightPopup = async function(notifId) {
 
 function restorePendingUrgentPopups() {
   if (!['admin', 'super_admin'].includes(window.currentUserRole)) return;
-  const saved = getActiveUrgentPopupsList();
+  const dismissed = new Set(getDismissedUrgentIds());
+  const saved = getActiveUrgentPopupsList().filter(x => !dismissed.has(Number(x.id)));
+  saveActiveUrgentPopupsList(saved);
   if (!saved.length) return;
   saved.slice().reverse().forEach(item => renderUrgentRightPopupCard(item));
 }
@@ -1395,38 +1452,58 @@ function checkUrgentBrowserPushAlerts(notifs, isBackgroundPoll) {
   if (!notifs || !notifs.length) return;
   const uid = <?= json_encode((int)($user['id'] ?? 0)) ?>;
   const userKey = 'gnhs_last_notif_id_' + uid;
-  const seenUrgentKey = 'gnhs_seen_urgent_notif_id_' + uid;
+  const urgentRegex = /\b(urgent|severe|crisis|self[- ]?harm|abuse|bullying|high\s*priority|priority:\s*high|high-priority)\b/i;
+  const isAdmin = ['admin', 'super_admin'].includes(window.currentUserRole);
+
+  // Sync dismissed/read state so any unread, non-dismissed high-priority notification NEVER vanishes silently
+  if (isAdmin) {
+    const dismissed = new Set(getDismissedUrgentIds());
+    const playedSet = new Set(getPlayedChimeIds());
+    const activeUrgents = notifs.filter(n => {
+      const nid = Number(n.id || 0);
+      if (!nid || Number(n.is_read || 0) === 1 || dismissed.has(nid)) return false;
+      const txt = (n.title || '') + ' ' + (n.message || '');
+      return urgentRegex.test(txt);
+    });
+
+    // Clean up cards on screen that were marked read elsewhere
+    const activeIds = new Set(activeUrgents.map(x => Number(x.id)));
+    getActiveUrgentPopupsList().forEach(savedItem => {
+      if (!activeIds.has(Number(savedItem.id))) {
+        const el = document.getElementById('urgent-right-card-' + savedItem.id);
+        if (el) el.remove();
+      }
+    });
+
+    if (activeUrgents.length > 0) {
+      let chimeTriggered = false;
+      activeUrgents.slice(0, 3).reverse().forEach(n => {
+        const nid = Number(n.id);
+        const shouldChime = !playedSet.has(nid);
+        if (shouldChime) {
+          addPlayedChimeId(nid);
+        }
+        showUrgentCasePopup(n, shouldChime && !chimeTriggered);
+        if (shouldChime) chimeTriggered = true;
+      });
+    } else {
+      saveActiveUrgentPopupsList([]);
+    }
+  }
+
+  // OS Desktop Push Notification tracking (only trigger desktop toast on newly arrived background notifications)
   const maxId = Math.max(...notifs.map(x => Number(x.id || 0)));
   const prevRaw = localStorage.getItem(userKey);
   if (prevRaw === null) {
     localStorage.setItem(userKey, String(maxId));
-    localStorage.setItem(seenUrgentKey, String(maxId));
     return;
   }
   const prevId = Number(prevRaw) || 0;
   if (maxId <= prevId) return;
   localStorage.setItem(userKey, String(maxId));
 
-  const urgentRegex = /\b(urgent|severe|crisis|self[- ]?harm|abuse|bullying|high\s*priority|priority:\s*high)\b/i;
-  const isAdmin = ['admin', 'super_admin'].includes(window.currentUserRole);
-  const lastSeenUrgentId = Number(localStorage.getItem(seenUrgentKey) || prevId);
-
-  const newUnread = notifs.filter(n => Number(n.id || 0) > prevId && !Number(n.is_read || 0));
-  if (!newUnread.length) return;
-
-  const urgentNew = newUnread.filter(n => {
-    const txt = (n.title || '') + ' ' + (n.message || '');
-    return Number(n.id || 0) > lastSeenUrgentId && urgentRegex.test(txt);
-  });
-
-  // Active Guidance Admin: always show upper-right High-Priority Popup Notification card(s) across any tab
-  if (isAdmin && urgentNew.length > 0) {
-    localStorage.setItem(seenUrgentKey, String(Math.max(...urgentNew.map(x => Number(x.id || 0)))));
-    urgentNew.slice(0, 3).reverse().forEach((n, idx, arr) => showUrgentCasePopup(n, idx === arr.length - 1));
-  }
-
-  // OS Desktop Push Notification when granted during background poll
   if (!isBackgroundPoll || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const newUnread = notifs.filter(n => Number(n.id || 0) > prevId && !Number(n.is_read || 0));
   newUnread.forEach(n => {
     const txt = (n.title || '') + ' ' + (n.message || '');
     if (urgentRegex.test(txt) || isAdmin) {
@@ -2678,6 +2755,248 @@ window.submitExternalReferral = async function() {
 
   document.addEventListener('DOMContentLoaded', resetIdleTimers);
 })();
+</script>
+
+<!-- Official Print / Save as PDF Institutional Guidance Document Preview -->
+<style>
+  #printableReportOverlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.72);
+    z-index: 100400;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    padding: 18px;
+    overflow-y: auto;
+  }
+  #printableReportOverlay.open {
+    display: flex;
+  }
+  .printable-toolbar {
+    width: 100%;
+    max-width: 820px;
+    background: #1e293b;
+    color: #f8fafc;
+    padding: 12px 16px;
+    border-radius: 12px;
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+  }
+  .printable-paper {
+    width: 100%;
+    max-width: 820px;
+    background: #ffffff;
+    color: #111827;
+    padding: 36px 40px;
+    border-radius: 8px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.35);
+    font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
+    box-sizing: border-box;
+  }
+  .printable-sig-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+    margin-top: 28px;
+    padding-top: 18px;
+    border-top: 2px solid #e5e7eb;
+  }
+  .printable-sig-box {
+    text-align: center;
+    padding: 8px 6px;
+  }
+  .printable-sig-line {
+    border-bottom: 1.5px solid #111827;
+    height: 36px;
+    margin-bottom: 6px;
+  }
+  @media (max-width: 680px) {
+    .printable-paper {
+      padding: 20px 16px;
+    }
+    .printable-sig-grid {
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+  }
+  @media print {
+    @page {
+      size: A4 portrait;
+      margin: 12mm;
+    }
+    body > *:not(#printableReportOverlay) {
+      display: none !important;
+    }
+    #printableReportOverlay {
+      position: static !important;
+      display: block !important;
+      background: #ffffff !important;
+      padding: 0 !important;
+      overflow: visible !important;
+    }
+    .printable-toolbar,
+    .no-print {
+      display: none !important;
+    }
+    .printable-paper {
+      max-width: 100% !important;
+      box-shadow: none !important;
+      padding: 0 !important;
+      border-radius: 0 !important;
+    }
+    .printable-sig-grid {
+      page-break-inside: avoid;
+      break-inside: avoid;
+      grid-template-columns: repeat(3, 1fr) !important;
+    }
+  }
+</style>
+
+<div id="printableReportOverlay" aria-hidden="true">
+  <div class="printable-toolbar no-print">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <strong style="font-size:14px"><i class="fas fa-file-pdf" style="color:#f87171;margin-right:6px"></i> Official Guidance Document Preview</strong>
+      <span style="font-size:11.5px;color:#cbd5e1;background:rgba(255,255,255,0.1);padding:3px 9px;border-radius:999px">
+        Tip: Choose <strong>"Save as PDF"</strong> in the print dialog to export PDF
+      </span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button type="button" onclick="triggerPrintableReportSavePdf()" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:12.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px">
+        <i class="fas fa-file-pdf"></i> Save as PDF / Print
+      </button>
+      <button type="button" onclick="closePrintableGuidancePdfReport()" style="background:#334155;color:#fff;border:none;border-radius:8px;padding:8px 12px;font-size:12.5px;font-weight:700;cursor:pointer">
+        Close
+      </button>
+    </div>
+  </div>
+  <div class="printable-paper" id="printableReportPaper"></div>
+</div>
+
+<script>
+window._activePdfDocumentTitle = '';
+window.openPrintableGuidancePdfReport = function(doc) {
+  const overlay = document.getElementById('printableReportOverlay');
+  const paper   = document.getElementById('printableReportPaper');
+  if (!overlay || !paper || !doc) return;
+
+  const esc = s => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const logoSrc = window.location.pathname.includes('/gnhs-guidance/gnhs-guidance/')
+    ? '/gnhs-guidance/gnhs-guidance/gnhs.png'
+    : '/gnhs-guidance/gnhs.png';
+
+  const printedNow = new Date().toLocaleString('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true
+  });
+
+  const metaRows = (Array.isArray(doc.meta) ? doc.meta : []).map(item => `
+    <div style="border:1px solid #e5e7eb;border-radius:6px;padding:8px 10px;background:#f9fafb">
+      <div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:0.5px;color:#6b7280;margin-bottom:2px">${esc(item.label)}</div>
+      <div style="font-size:12.5px;font-weight:700;color:#111827">${esc(item.value || '—')}</div>
+    </div>
+  `).join('');
+
+  const sectionsHtml = (Array.isArray(doc.sections) ? doc.sections : [])
+    .filter(sec => sec && String(sec.body || '').trim() !== '')
+    .map(sec => `
+      <div style="margin-top:14px;border:1px solid ${esc(sec.borderColor || '#e5e7eb')};border-left:4px solid ${esc(sec.accentColor || '#550000')};background:${esc(sec.bgColor || '#ffffff')};border-radius:6px;padding:12px 14px;page-break-inside:avoid;">
+        <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.6px;color:${esc(sec.accentColor || '#550000')};margin-bottom:6px">${esc(sec.title)}</div>
+        <div style="font-size:12.5px;line-height:1.6;color:#1f2937;white-space:pre-wrap">${esc(sec.body)}</div>
+      </div>
+    `).join('');
+
+  const sig = doc.signatures || {};
+  const sig1Name  = sig.initiatorName || '—';
+  const sig1Role  = sig.initiatorRole || 'Initiated / Submitted By';
+  const sig1Date  = sig.initiatorDate || doc.submittedAt || '—';
+  const sig2Name  = sig.counselorName || (window.currentUserName || 'Guidance Officer');
+  const sig2Role  = sig.counselorRole || 'Attending / Resolving Guidance Officer';
+  const sig2Date  = sig.counselorDate || doc.resolvedAt || printedNow;
+  const sig3Name  = sig.verifierName || 'Office of the School Principal / Guidance Head';
+  const sig3Role  = sig.verifierRole || 'Noted & Verified By';
+
+  window._activePdfDocumentTitle = doc.pdfFileName || ('GNHS_Guidance_' + (doc.refNumber || 'Report'));
+
+  paper.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding-bottom:14px;border-bottom:2.5px solid #550000;margin-bottom:16px;">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <img src="${logoSrc}" alt="GNHS Seal" style="width:56px;height:56px;object-fit:contain;">
+        <div>
+          <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.7px;color:#6b7280;">Republic of the Philippines &bull; Department of Education</div>
+          <div style="font-size:17px;font-weight:900;color:#550000;line-height:1.2;">Guinayang National High School</div>
+          <div style="font-size:12px;font-weight:600;color:#374151;">Office of the Guidance Counselor &bull; San Mateo, Rizal</div>
+        </div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.6px;color:#6b7280;">Official Reference</div>
+        <div style="font-size:17px;font-weight:900;color:#550000;">#${esc(doc.refNumber || '—')}</div>
+        <div style="font-size:10.5px;color:#6b7280;">Generated: ${esc(printedNow)}</div>
+      </div>
+    </div>
+
+    <div style="text-align:center;margin-bottom:16px;">
+      <h2 style="margin:0;font-size:16px;font-weight:900;text-transform:uppercase;letter-spacing:0.7px;color:#111827;">${esc(doc.docTitle || 'Official Guidance Document')}</h2>
+      ${doc.docSubtitle ? `<div style="font-size:12px;color:#4b5563;margin-top:3px;">${esc(doc.docSubtitle)}</div>` : ''}
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));gap:8px;margin-bottom:14px;">
+      ${metaRows}
+    </div>
+
+    ${sectionsHtml}
+
+    <div class="printable-sig-grid">
+      <div class="printable-sig-box">
+        <div style="font-size:10px;font-weight:800;text-transform:uppercase;color:#6b7280;margin-bottom:4px">Initiated / Submitted By</div>
+        <div class="printable-sig-line"></div>
+        <div style="font-size:12.5px;font-weight:800;color:#111827">${esc(sig1Name)}</div>
+        <div style="font-size:10.5px;color:#4b5563">${esc(sig1Role)}</div>
+        <div style="font-size:10px;color:#6b7280;margin-top:2px">Date: ${esc(sig1Date)}</div>
+      </div>
+      <div class="printable-sig-box">
+        <div style="font-size:10px;font-weight:800;text-transform:uppercase;color:#6b7280;margin-bottom:4px">Processed / Actioned By</div>
+        <div class="printable-sig-line"></div>
+        <div style="font-size:12.5px;font-weight:800;color:#111827">${esc(sig2Name)}</div>
+        <div style="font-size:10.5px;color:#4b5563">${esc(sig2Role)}</div>
+        <div style="font-size:10px;color:#6b7280;margin-top:2px">Date: ${esc(sig2Date)}</div>
+      </div>
+      <div class="printable-sig-box">
+        <div style="font-size:10px;font-weight:800;text-transform:uppercase;color:#6b7280;margin-bottom:4px">Noted / Verified By</div>
+        <div class="printable-sig-line"></div>
+        <div style="font-size:12.5px;font-weight:800;color:#111827">${esc(sig3Name)}</div>
+        <div style="font-size:10.5px;color:#4b5563">${esc(sig3Role)}</div>
+        <div style="font-size:10px;color:#6b7280;margin-top:2px">GNHS Official Proof Seal</div>
+      </div>
+    </div>
+
+    <div style="margin-top:18px;padding-top:10px;border-top:1px dashed #d1d5db;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:10px;color:#6b7280;">
+      <span>Printed / Exported by: <strong>${esc(window.currentUserName || 'Guidance Administrator')}</strong></span>
+      <span>CONFIDENTIAL INSTITUTIONAL RECORD &bull; GNHS Guidance Management System &bull; Ref #${esc(doc.refNumber || '')}</span>
+    </div>
+  `;
+
+  if (overlay.parentElement !== document.body) document.body.appendChild(overlay);
+  overlay.classList.add('open');
+};
+
+window.triggerPrintableReportSavePdf = function() {
+  const prevTitle = document.title;
+  if (window._activePdfDocumentTitle) {
+    document.title = window._activePdfDocumentTitle;
+  }
+  window.print();
+  setTimeout(() => { document.title = prevTitle; }, 400);
+};
+
+window.closePrintableGuidancePdfReport = function() {
+  const overlay = document.getElementById('printableReportOverlay');
+  if (overlay) overlay.classList.remove('open');
+};
 </script>
 </body>
 </html>

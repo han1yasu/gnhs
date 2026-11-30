@@ -31,15 +31,41 @@ try {
     }
 
     if ($action === 'restore') {
-        $db->prepare("UPDATE {$table} SET deleted_at = NULL, deleted_by = NULL WHERE id = ?")->execute([$sourceId]);
+        $reopenReason = trim((string)($raw['reopen_reason'] ?? ''));
+        $targetStatus = trim((string)($raw['target_status'] ?? 'pending'));
+        if (mb_strlen($reopenReason) < 5) {
+            jsonOut(['success' => false, 'message' => 'Please provide a clear reason for restoring and reopening this record (at least 5 characters).'], 400);
+        }
+        if (!in_array($targetStatus, ['pending', 'ongoing'], true)) {
+            $targetStatus = 'pending';
+        }
+
         if ($sourceType === 'case') {
+            try { $db->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS reopen_reason TEXT DEFAULT NULL"); } catch (Exception $e) {}
+            try { $db->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS reopened_at DATETIME DEFAULT NULL"); } catch (Exception $e) {}
+            $db->prepare("UPDATE cases SET deleted_at = NULL, deleted_by = NULL, status = ?, reopen_reason = ?, reopened_at = NOW(), updated_at = NOW() WHERE id = ?")
+               ->execute([$targetStatus, encryptSensitive($reopenReason), $sourceId]);
             $db->prepare("UPDATE case_notes SET deleted_at = NULL WHERE case_id = ?")->execute([$sourceId]);
             $db->prepare("UPDATE counseling_sessions SET deleted_at = NULL WHERE case_id = ?")->execute([$sourceId]);
+            try {
+                $db->prepare("INSERT INTO case_notes (case_id, author_id, note_type, content, is_visible_to_student) VALUES (?, ?, 'system', ?, 0)")
+                   ->execute([$sourceId, $user['id'], encryptSensitive("Restored & Reopened from Soft-Deleted History (Reason: {$reopenReason})")]);
+            } catch (Exception $e) {}
         } else {
+            try { $db->exec("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS reopen_reason TEXT DEFAULT NULL"); } catch (Exception $e) {}
+            try { $db->exec("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS reopened_at DATETIME DEFAULT NULL"); } catch (Exception $e) {}
+            $db->prepare("UPDATE referrals SET deleted_at = NULL, deleted_by = NULL, status = ?, reopen_reason = ?, reopened_at = NOW() WHERE id = ?")
+               ->execute([$targetStatus, encryptSensitive($reopenReason), $sourceId]);
             $db->prepare("UPDATE counseling_sessions SET deleted_at = NULL WHERE referral_id = ?")->execute([$sourceId]);
+            try {
+                ensureReferralNotesTable($db);
+                $db->prepare("INSERT INTO referral_notes (referral_id, author_id, note_type, content, is_visible_to_student) VALUES (?, ?, 'system', ?, 0)")
+                   ->execute([$sourceId, $user['id'], encryptSensitive("Restored & Reopened from Soft-Deleted History (Reason: {$reopenReason})")]);
+            } catch (Exception $e) {}
         }
-        logAuditEvent($db, $user, 'RESTORE_' . strtoupper($sourceType), $sourceType, $sourceId, (string)$row['ref_num'], 'Restored soft-deleted record into active history.');
-        jsonOut(['success' => true, 'message' => ucfirst($sourceType) . ' #' . $row['ref_num'] . ' restored cleanly.']);
+
+        logAuditEvent($db, $user, 'RESTORE_' . strtoupper($sourceType), $sourceType, $sourceId, (string)$row['ref_num'], "Restored & reopened to {$targetStatus}. Reason: {$reopenReason}");
+        jsonOut(['success' => true, 'message' => ucfirst($sourceType) . ' #' . $row['ref_num'] . ' restored and reopened cleanly.']);
     }
 
     // Soft Delete: archive deleted_at & preserve full record history

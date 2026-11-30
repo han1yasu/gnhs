@@ -331,6 +331,7 @@ async function viewArchivedCase(id) {
     const d = await r.json();
     if (d.success) {
       const c = d.case, notes = d.notes||[];
+      window._archivedCasePrintData = { c, notes };
       let evidenceList = [];
       if (c.evidence_files) {
         try {
@@ -362,9 +363,12 @@ async function viewArchivedCase(id) {
         +(notes.length ? '<div style="margin-top:14px"><label style="font-size:13px;font-weight:800;color:var(--text-2);display:block;margin-bottom:8px">Counselor Notes</label>'
           +notes.map(n=>'<div class="case-note-item '+(n.is_visible_to_student=='1'?'note-response':'note-counselor')+'">'+escapeHtml(n.content)+'</div>').join('')+'</div>' : '')
         +'<div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">'
-        +'<div style="font-size:12px;color:var(--text-3)">Need to resume guidance action on this case?</div>'
+        +'<div style="font-size:12px;color:var(--text-3)">Export official PDF record or reopen this archived case.</div>'
+        +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
+        +'<button type="button" class="btn-sm-outline" style="border-color:#dc2626;color:#dc2626;font-weight:700;padding:8px 14px;display:inline-flex;align-items:center;gap:6px;cursor:pointer" onclick="printArchivedCasePdf()">'
+        +'<i class="fas fa-file-pdf"></i> Print / Save as PDF</button>'
         +'<button type="button" class="btn-sm-outline" data-case-id="'+c.id+'" data-case-num="'+escapeHtml(c.case_number)+'" data-student-name="'+escapeHtml(c.student_name||'Student')+'" style="border-color:#7e22ce;color:#7e22ce;font-weight:700;padding:8px 14px;display:inline-flex;align-items:center;gap:6px;cursor:pointer" onclick="openReopenCaseFromBtn(this)">'
-        +'<i class="fas fa-undo"></i> Reopen Case</button></div>';
+        +'<i class="fas fa-undo"></i> Reopen Case</button></div></div>';
     }
   } catch(e) {
     body.innerHTML = '<p style="text-align:center;color:var(--text-3);padding:24px">Could not load case details.</p>';
@@ -470,6 +474,56 @@ async function submitReopenArchivedCase() {
   } finally {
     if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-folder-open"></i> Confirm &amp; Reopen'; }
   }
+}
+
+function printArchivedCasePdf() {
+  const data = window._archivedCasePrintData;
+  if (!data || !data.c || typeof window.openPrintableGuidancePdfReport !== 'function') return;
+  const c = data.c;
+  const notes = Array.isArray(data.notes) ? data.notes : [];
+  const isAnon = (c.is_anonymous == 1 || c.is_anonymous === '1' || c.is_anonymous === true);
+  const submitterName = isAnon ? 'Confidential (Anonymous Report)' : (c.student_name || 'Student');
+  const counselorName = c.resolved_by_name || c.assigned_counselor || (window.currentUserName || 'Guidance Counselor');
+  const counselorRole = c.resolved_by_role || 'Guidance Counselor';
+  const notesText = notes.map(n => `[${n.author_name || 'Counselor'}] ${n.content || ''}`).join('\n\n');
+
+  window.openPrintableGuidancePdfReport({
+    pdfFileName: 'GNHS_Archived_Case_' + (c.case_number || c.id),
+    refNumber: c.case_number || '',
+    docTitle: 'Official Archived Guidance Case, Resolution & Sanctions Report',
+    docSubtitle: c.subject ? ('Subject: ' + c.subject) : 'Preserved Institutional Counseling Record',
+    submittedAt: c.submitted_at || '—',
+    resolvedAt: c.resolved_at || c.updated_at || '—',
+    meta: [
+      { label: 'Student', value: submitterName },
+      { label: 'Grade & Section', value: isAnon ? 'Confidential' : (c.grade_section || '—') },
+      { label: 'Concern Type', value: (c.concern_type || '').replace(/_/g, ' ') },
+      { label: 'Status', value: String(c.status || 'resolved').toUpperCase() },
+      { label: 'Priority', value: String(c.priority || 'medium').toUpperCase() },
+      { label: 'Submitted Date', value: c.submitted_at || '—' },
+      { label: 'Resolved Date', value: c.resolved_at || '—' },
+      { label: 'Resolution Process', value: c.resolution_process || 'Guidance Resolution' }
+    ],
+    sections: [
+      { title: 'AI Intake Summary', body: c.ai_summary || '', accentColor: '#2563eb', borderColor: '#bfdbfe', bgColor: '#eff6ff' },
+      { title: 'Student Concern Description / Statement', body: c.description || '', accentColor: '#550000', borderColor: '#e5e7eb', bgColor: '#f9fafb' },
+      { title: 'Witnesses Mentioned', body: c.witnesses || '', accentColor: '#6b7280', borderColor: '#e5e7eb', bgColor: '#ffffff' },
+      { title: 'Official Case Resolution', body: c.resolution || '', accentColor: '#15803d', borderColor: '#86efac', bgColor: '#f0fdf4' },
+      { title: 'Guidance Recommendations & Advice', body: c.guidance_recommendations || '', accentColor: '#1d4ed8', borderColor: '#bfdbfe', bgColor: '#f8fafc' },
+      { title: 'Regulated School Rule Sanction / Disciplinary Action', body: c.sanctions || '', accentColor: '#b91c1c', borderColor: '#fecaca', bgColor: '#fef2f2' },
+      { title: 'Counselor Notes & Action Log', body: notesText, accentColor: '#4b5563', borderColor: '#e5e7eb', bgColor: '#ffffff' }
+    ],
+    signatures: {
+      initiatorName: submitterName,
+      initiatorRole: isAnon ? 'Anonymous Student Submission' : 'Reporting / Complainant Student',
+      initiatorDate: c.submitted_at || '—',
+      counselorName: counselorName,
+      counselorRole: counselorRole,
+      counselorDate: c.resolved_at || c.updated_at || '—',
+      verifierName: 'Office of the School Principal / Guidance Head',
+      verifierRole: 'Noted & Verified By'
+    }
+  });
 }
 </script>
 HTML;

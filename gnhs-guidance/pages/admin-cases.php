@@ -209,7 +209,7 @@ foreach ($cases as $c) {
         <td class='cell-actions'>
           <div class='row-actions'>
             " . ($showDeleted
-              ? "<button type='button' class='btn-row-action' style='border-color:#16a34a;color:#15803d' onclick='restoreSoftDeletedCase({$c['id']})'><i class='fas fa-undo'></i> Restore</button>"
+              ? "<button type='button' class='btn-row-action' style='border-color:#16a34a;color:#15803d' data-case-id='{$c['id']}' data-case-num='".htmlspecialchars($c['case_number'], ENT_QUOTES)."' data-student-name='".htmlspecialchars($c['student_name'] ?: 'Student', ENT_QUOTES)."' onclick='openRestoreSoftDeletedModal(this)'><i class='fas fa-undo'></i> Restore &amp; Reopen</button>"
               : "<button type='button' class='btn-row-action' onclick='openCaseReview({$c['id']})'><i class='fas fa-file-lines'></i> Review</button>
             <button type='button' class='btn-row-action btn-action-chat' onclick=\"window.location.href='admin-chats.php?case_id={$c['id']}'\"><i class='fas fa-comment-dots'></i> Chat</button>") . "
           </div>
@@ -380,6 +380,40 @@ $reopenedBannerHtml
   </div>
 </div>
 
+<!-- Restore & Reopen from Soft-Deleted History Modal (Requires Reason) -->
+<div class="modal-overlay hidden" id="restoreSoftDeletedModal" onclick="if(event.target.id==='restoreSoftDeletedModal')closeRestoreSoftDeletedModal()">
+  <div class="modal-box" style="max-width:500px;width:95%;padding:24px;border-radius:16px">
+    <button class="modal-close" onclick="closeRestoreSoftDeletedModal()"><i class="fas fa-times"></i></button>
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+      <div style="width:42px;height:42px;border-radius:12px;background:#dcfce7;color:#15803d;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0">
+        <i class="fas fa-undo"></i>
+      </div>
+      <div>
+        <h3 style="margin:0;font-size:17px;font-weight:800;color:var(--text)">Restore &amp; Reopen Case</h3>
+        <div id="restoreCaseSub" style="font-size:12.5px;color:var(--text-3);margin-top:2px"></div>
+      </div>
+    </div>
+    <div id="restoreCaseErr" style="display:none;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;padding:10px 12px;border-radius:8px;font-size:12.5px;margin-bottom:12px"></div>
+    <div class="form-group" style="margin-bottom:12px">
+      <label style="font-size:12.5px;font-weight:700;color:var(--text-2);display:block;margin-bottom:6px">Restore Status To</label>
+      <select id="restoreCaseTargetStatus" class="status-select" style="width:100%">
+        <option value="pending">Pending</option>
+        <option value="ongoing">Ongoing</option>
+      </select>
+    </div>
+    <div class="form-group" style="margin-bottom:16px">
+      <label style="font-size:12.5px;font-weight:700;color:var(--text-2);display:block;margin-bottom:6px">Reason for Reopening / Restoring <span style="color:#dc2626">*</span></label>
+      <textarea id="restoreCaseReasonInput" rows="4" placeholder="Explain why this soft-deleted record is being restored and reopened (recorded in Case Notes &amp; Audit Trail)..." style="width:100%;padding:10px 12px;border-radius:8px;border:1.5px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;resize:vertical;box-sizing:border-box"></textarea>
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end">
+      <button type="button" class="btn-secondary" onclick="closeRestoreSoftDeletedModal()">Cancel</button>
+      <button type="button" class="btn-primary" id="btnConfirmRestoreCase" style="background:#16a34a;border-color:#16a34a" onclick="submitRestoreSoftDeletedCase()">
+        <i class="fas fa-undo"></i> Confirm Restore &amp; Reopen
+      </button>
+    </div>
+  </div>
+</div>
+
 <script>
 const CURRENT_GRADE   = $currentGradeJs;
 const CURRENT_SECTION = $currentSectionJs;
@@ -502,17 +536,64 @@ function clearFilters() {
   window.location = 'admin-cases.php';
 }
 
-async function restoreSoftDeletedCase(caseId) {
+let _restoreCaseId = null;
+function openRestoreSoftDeletedModal(btn) {
+  if (!btn) return;
+  _restoreCaseId = Number(btn.dataset.caseId || 0);
+  const cNum = btn.dataset.caseNum || '';
+  const sName = btn.dataset.studentName || 'Student';
+  document.getElementById('restoreCaseSub').textContent = 'Case #' + cNum + ' • ' + sName;
+  document.getElementById('restoreCaseReasonInput').value = '';
+  document.getElementById('restoreCaseTargetStatus').value = 'pending';
+  const errEl = document.getElementById('restoreCaseErr');
+  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+  const modal = document.getElementById('restoreSoftDeletedModal');
+  if (modal) {
+    if (modal.parentElement !== document.body) document.body.appendChild(modal);
+    modal.classList.remove('hidden');
+    setTimeout(() => document.getElementById('restoreCaseReasonInput')?.focus(), 100);
+  }
+}
+
+function closeRestoreSoftDeletedModal() {
+  document.getElementById('restoreSoftDeletedModal')?.classList.add('hidden');
+}
+
+async function submitRestoreSoftDeletedCase() {
+  if (!_restoreCaseId) return;
+  const reason = (document.getElementById('restoreCaseReasonInput')?.value || '').trim();
+  const targetStatus = document.getElementById('restoreCaseTargetStatus')?.value || 'pending';
+  const errEl = document.getElementById('restoreCaseErr');
+  const btn = document.getElementById('btnConfirmRestoreCase');
+  if (reason.length < 5) {
+    if (errEl) {
+      errEl.textContent = 'Please provide a clear reason for restoring and reopening this case (at least 5 characters).';
+      errEl.style.display = 'block';
+    }
+    document.getElementById('restoreCaseReasonInput')?.focus();
+    return;
+  }
+  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Restoring…'; }
   try {
-    const r = await apiPost(gnhsApi('soft_delete_record.php'), { action: 'restore', source_type: 'case', source_id: caseId });
+    const r = await apiPost(gnhsApi('soft_delete_record.php'), {
+      action: 'restore',
+      source_type: 'case',
+      source_id: _restoreCaseId,
+      reopen_reason: reason,
+      target_status: targetStatus
+    });
     if (r.success) {
-      showToast(r.message || 'Case restored!', 'success');
-      setTimeout(() => location.reload(), 200);
+      showToast(r.message || 'Case restored and reopened!', 'success');
+      closeRestoreSoftDeletedModal();
+      setTimeout(() => window.location.href = 'admin-cases.php', 250);
     } else {
-      showToast(r.message || 'Restore failed.', 'error');
+      if (errEl) { errEl.textContent = r.message || 'Restore failed.'; errEl.style.display = 'block'; }
+      if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-undo"></i> Confirm Restore &amp; Reopen'; }
     }
   } catch (e) {
-    showToast('Error restoring case.', 'error');
+    if (errEl) { errEl.textContent = 'Error restoring case.'; errEl.style.display = 'block'; }
+    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-undo"></i> Confirm Restore &amp; Reopen'; }
   }
 }
 

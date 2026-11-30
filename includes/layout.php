@@ -1210,50 +1210,74 @@ window.requestUrgentPushPermission = async function() {
   }
 };
 
-function ensureUrgentCasePopupModal() {
-  if (document.getElementById('urgentCasePopupModal')) return;
-  const wrap = document.createElement('div');
-  wrap.id = 'urgentCasePopupModal';
-  wrap.className = 'modal-overlay hidden';
-  wrap.style.cssText = 'z-index:100350;';
-  wrap.innerHTML = `
-    <div class="modal-box" style="max-width:490px;width:94%;border-radius:20px;padding:0;overflow:hidden;border:2px solid #dc2626;box-shadow:0 24px 60px rgba(220,38,38,0.28);">
-      <div style="background:linear-gradient(135deg,#991b1b,#dc2626);color:#fff;padding:18px 22px;display:flex;align-items:center;justify-content:space-between;gap:14px;">
-        <div style="display:flex;align-items:center;gap:12px;">
-          <div style="width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,0.2);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">
-            <i class="fas fa-exclamation-triangle"></i>
-          </div>
-          <div>
-            <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.8px;opacity:0.92;">Immediate Counselor Action Needed</div>
-            <h3 id="urgentPopupHeader" style="margin:2px 0 0;font-size:17px;font-weight:800;color:#fff;line-height:1.25;">High-Priority Case Raised</h3>
-          </div>
-        </div>
-        <button type="button" onclick="dismissUrgentCasePopup()" style="background:rgba(255,255,255,0.18);border:none;color:#fff;width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:15px;" title="Dismiss">
-          <i class="fas fa-times"></i>
-        </button>
-      </div>
-      <div style="padding:22px 24px;background:var(--bg,#fff);color:var(--text,#111827);">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-          <span id="urgentPopupBadge" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;font-size:11.5px;font-weight:800;">
-            <i class="fas fa-bolt"></i> URGENT PRIORITY
-          </span>
-          <span id="urgentPopupTime" style="font-size:12px;color:var(--text-3,#6b7280);font-weight:600;"></span>
-        </div>
-        <div id="urgentPopupTitle" style="font-size:15.5px;font-weight:800;color:var(--text,#111827);margin-bottom:8px;"></div>
-        <p id="urgentPopupMessage" style="margin:0 0 14px;font-size:13.5px;line-height:1.6;color:var(--text-2,#374151);background:var(--bg2,#f9fafb);border:1px solid var(--border,#e5e7eb);border-radius:12px;padding:12px 14px;"></p>
-        <div id="urgentPopupExtraCount" style="display:none;font-size:12px;font-weight:700;color:#b91c1c;margin-bottom:12px;"></div>
-        <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
-          <button type="button" class="btn-secondary" onclick="dismissUrgentCasePopup()" style="flex:1;justify-content:center;">Dismiss</button>
-          <button type="button" class="btn-primary" onclick="reviewUrgentCasePopup()" style="flex:1.5;justify-content:center;background:#dc2626;border-color:#dc2626;">
-            <i class="fas fa-folder-open"></i> Review Immediately
-          </button>
-        </div>
-      </div>
-    </div>`;
-  document.body.appendChild(wrap);
+function ensureUrgentRightPopupContainer() {
+  if (!document.getElementById('urgentRightPopupStyle')) {
+    const st = document.createElement('style');
+    st.id = 'urgentRightPopupStyle';
+    st.textContent = `
+      #urgentRightPopupContainer {
+        position: fixed;
+        top: 76px;
+        right: 20px;
+        width: min(390px, calc(100vw - 24px));
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        z-index: 100350;
+        pointer-events: none;
+      }
+      .urgent-right-card {
+        pointer-events: auto;
+        background: var(--bg, #ffffff);
+        color: var(--text, #111827);
+        border: 1px solid #fecaca;
+        border-left: 5px solid #dc2626;
+        border-radius: 14px;
+        box-shadow: 0 18px 40px rgba(220, 38, 38, 0.22), 0 4px 12px rgba(0, 0, 0, 0.08);
+        overflow: hidden;
+        animation: urgentSlideInRight 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      [data-theme="dark"] .urgent-right-card {
+        background: var(--bg2, #1f2937);
+        border-color: #7f1d1d;
+        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.48);
+      }
+      @keyframes urgentSlideInRight {
+        from { opacity: 0; transform: translateX(28px) scale(0.97); }
+        to   { opacity: 1; transform: translateX(0) scale(1); }
+      }
+    `;
+    document.head.appendChild(st);
+  }
+  let container = document.getElementById('urgentRightPopupContainer');
+  if (!container) {
+    container = document.createElement('div');
+    container.id = 'urgentRightPopupContainer';
+    document.body.appendChild(container);
+  }
+  return container;
 }
 
-let _activeUrgentPopupNotif = null;
+function getUrgentPopupStorageKey() {
+  return 'gnhs_active_urgent_popups_' + <?= json_encode((int)($user['id'] ?? 0)) ?>;
+}
+
+function saveActiveUrgentPopupsList(list) {
+  try {
+    sessionStorage.setItem(getUrgentPopupStorageKey(), JSON.stringify(list.slice(0, 3)));
+  } catch (e) {}
+}
+
+function getActiveUrgentPopupsList() {
+  try {
+    const raw = sessionStorage.getItem(getUrgentPopupStorageKey());
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
 function playUrgentAlertChime() {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -1274,57 +1298,83 @@ function playUrgentAlertChime() {
   } catch (e) {}
 }
 
-function showUrgentCasePopup(notif, totalNewUrgent) {
-  if (!notif) return;
-  ensureUrgentCasePopupModal();
-  _activeUrgentPopupNotif = notif;
-  const titleEl = document.getElementById('urgentPopupTitle');
-  const msgEl   = document.getElementById('urgentPopupMessage');
-  const timeEl  = document.getElementById('urgentPopupTime');
-  const extraEl = document.getElementById('urgentPopupExtraCount');
-  const badgeEl = document.getElementById('urgentPopupBadge');
-  if (titleEl) titleEl.textContent = notif.title || 'High-Priority Case Alert';
-  if (msgEl)   msgEl.textContent = notif.message || 'Another high-priority case requires immediate review.';
-  if (timeEl)  timeEl.textContent = notif.formatted_time || 'Just now';
-  if (badgeEl) {
-    const isRef = String(notif.type || '') === 'referral' || /referral|\bR-\d+/i.test(String(notif.title || ''));
-    badgeEl.innerHTML = isRef
-      ? '<i class="fas fa-bolt"></i> URGENT REFERRAL ALERT'
-      : '<i class="fas fa-bolt"></i> HIGH PRIORITY CASE';
+function renderUrgentRightPopupCard(notif) {
+  if (!notif || !notif.id) return;
+  const container = ensureUrgentRightPopupContainer();
+  const cardId = 'urgent-right-card-' + notif.id;
+  if (document.getElementById(cardId)) return;
+
+  const isRef = String(notif.type || '') === 'referral' || /\bR-\d{3,}\b/i.test((notif.title || '') + ' ' + (notif.message || ''));
+  const badgeText = isRef ? 'URGENT REFERRAL' : 'HIGH PRIORITY CONCERN';
+
+  const card = document.createElement('div');
+  card.id = cardId;
+  card.className = 'urgent-right-card';
+  card.innerHTML = `
+    <div style="background:linear-gradient(135deg,#991b1b,#dc2626);color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+        <span style="width:26px;height:26px;border-radius:8px;background:rgba(255,255,255,0.2);display:inline-flex;align-items:center;justify-content:center;font-size:13px;flex-shrink:0;">
+          <i class="fas fa-exclamation-triangle"></i>
+        </span>
+        <span style="font-size:11px;font-weight:800;letter-spacing:0.6px;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtmlNotif(badgeText)}</span>
+      </div>
+      <button type="button" onclick="dismissUrgentRightPopup(${Number(notif.id)})" style="background:rgba(255,255,255,0.18);border:none;color:#fff;width:24px;height:24px;border-radius:6px;cursor:pointer;font-size:12px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;" title="Dismiss">
+        <i class="fas fa-times"></i>
+      </button>
+    </div>
+    <div style="padding:12px 14px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+        <div style="font-size:13.5px;font-weight:800;color:var(--text,#111827);line-height:1.3;">${escapeHtmlNotif(notif.title || 'High Priority Concern Raised')}</div>
+      </div>
+      <div style="font-size:12.5px;line-height:1.45;color:var(--text-2,#374151);margin-bottom:10px;">${escapeHtmlNotif(notif.message || 'A high-priority case requires immediate guidance attention.')}</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span style="font-size:11px;color:var(--text-3,#6b7280);font-weight:600;"><i class="far fa-clock"></i> ${escapeHtmlNotif(notif.formatted_time || 'Just now')}</span>
+        <div style="display:flex;gap:6px;">
+          <button type="button" onclick="dismissUrgentRightPopup(${Number(notif.id)})" style="padding:5px 10px;border-radius:7px;border:1px solid var(--border,#d1d5db);background:transparent;color:var(--text-2,#4b5563);font-size:11.5px;font-weight:700;cursor:pointer;">Dismiss</button>
+          <button type="button" onclick="reviewUrgentRightPopup(${Number(notif.id)})" style="padding:5px 11px;border-radius:7px;border:none;background:#dc2626;color:#fff;font-size:11.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
+            <i class="fas fa-folder-open"></i> Review
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  while (container.children.length >= 3) {
+    container.removeChild(container.lastElementChild);
   }
-  if (extraEl) {
-    if (totalNewUrgent > 1) {
-      extraEl.style.display = 'block';
-      extraEl.textContent = '+ ' + (totalNewUrgent - 1) + ' other new high-priority/urgent alert(s) waiting in your Notifications.';
-    } else {
-      extraEl.style.display = 'none';
-    }
-  }
-  const modal = document.getElementById('urgentCasePopupModal');
-  if (modal) {
-    modal.classList.remove('hidden');
-    modal.style.display = 'flex';
-  }
-  playUrgentAlertChime();
+  container.prepend(card);
 }
 
-window.dismissUrgentCasePopup = function() {
-  const modal = document.getElementById('urgentCasePopupModal');
-  if (modal) {
-    modal.classList.add('hidden');
-    modal.style.display = 'none';
-  }
+function showUrgentCasePopup(notif, playChime = true) {
+  if (!notif || !notif.id) return;
+  const current = getActiveUrgentPopupsList().filter(x => Number(x.id) !== Number(notif.id));
+  current.unshift({
+    id: Number(notif.id),
+    title: notif.title || '',
+    message: notif.message || '',
+    type: notif.type || 'case_update',
+    formatted_time: notif.formatted_time || 'Just now'
+  });
+  saveActiveUrgentPopupsList(current);
+  renderUrgentRightPopupCard(notif);
+  if (playChime) playUrgentAlertChime();
+}
+
+window.dismissUrgentRightPopup = function(notifId) {
+  const card = document.getElementById('urgent-right-card-' + notifId);
+  if (card) card.remove();
+  const remaining = getActiveUrgentPopupsList().filter(x => Number(x.id) !== Number(notifId));
+  saveActiveUrgentPopupsList(remaining);
 };
 
-window.reviewUrgentCasePopup = async function() {
-  const n = _activeUrgentPopupNotif;
-  dismissUrgentCasePopup();
-  if (!n) return;
+window.reviewUrgentRightPopup = async function(notifId) {
+  const list = getActiveUrgentPopupsList();
+  const n = list.find(x => Number(x.id) === Number(notifId))
+    || currentNotifsList.find(x => Number(x.id) === Number(notifId))
+    || { id: notifId, title: '', message: '', type: 'case_update' };
+  dismissUrgentRightPopup(notifId);
   try {
-    if (!n.is_read && n.id) {
-      await fetch(getNotifApiUrl('?mark_id=' + encodeURIComponent(n.id)));
-      n.is_read = 1;
-    }
+    await fetch(getNotifApiUrl('?mark_id=' + encodeURIComponent(notifId)));
   } catch (e) {}
   const txt = (n.title || '') + ' ' + (n.message || '');
   const isRef = String(n.type || '') === 'referral' || /\bR-\d{3,}\b/i.test(txt);
@@ -1333,6 +1383,13 @@ window.reviewUrgentCasePopup = async function() {
     : '/gnhs-guidance/pages/';
   window.location.href = base + (isRef ? 'admin-referrals.php' : 'admin-cases.php');
 };
+
+function restorePendingUrgentPopups() {
+  if (!['admin', 'super_admin'].includes(window.currentUserRole)) return;
+  const saved = getActiveUrgentPopupsList();
+  if (!saved.length) return;
+  saved.slice().reverse().forEach(item => renderUrgentRightPopupCard(item));
+}
 
 function checkUrgentBrowserPushAlerts(notifs, isBackgroundPoll) {
   if (!notifs || !notifs.length) return;
@@ -1350,7 +1407,7 @@ function checkUrgentBrowserPushAlerts(notifs, isBackgroundPoll) {
   if (maxId <= prevId) return;
   localStorage.setItem(userKey, String(maxId));
 
-  const urgentRegex = /\b(urgent|severe|crisis|self[- ]?harm|abuse|bullying|high priority|high-priority)\b/i;
+  const urgentRegex = /\b(urgent|severe|crisis|self[- ]?harm|abuse|bullying|high\s*priority|priority:\s*high)\b/i;
   const isAdmin = ['admin', 'super_admin'].includes(window.currentUserRole);
   const lastSeenUrgentId = Number(localStorage.getItem(seenUrgentKey) || prevId);
 
@@ -1362,11 +1419,10 @@ function checkUrgentBrowserPushAlerts(notifs, isBackgroundPoll) {
     return Number(n.id || 0) > lastSeenUrgentId && urgentRegex.test(txt);
   });
 
-  // Active Guidance Admin: always show in-app Urgent High-Priority Popup Modal even on next page navigation or without Notification API permission
+  // Active Guidance Admin: always show upper-right High-Priority Popup Notification card(s) across any tab
   if (isAdmin && urgentNew.length > 0) {
-    const newestUrgent = urgentNew[0];
     localStorage.setItem(seenUrgentKey, String(Math.max(...urgentNew.map(x => Number(x.id || 0)))));
-    showUrgentCasePopup(newestUrgent, urgentNew.length);
+    urgentNew.slice(0, 3).reverse().forEach((n, idx, arr) => showUrgentCasePopup(n, idx === arr.length - 1));
   }
 
   // OS Desktop Push Notification when granted during background poll
@@ -1409,6 +1465,7 @@ function initResponsiveDataTables() {
 }
 
 document.addEventListener('DOMContentLoaded', function() {
+  restorePendingUrgentPopups();
   loadNotifs(false);
   refreshPushPermissionUi();
   initResponsiveDataTables();

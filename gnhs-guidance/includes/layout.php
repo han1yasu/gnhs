@@ -1448,21 +1448,32 @@ function checkUrgentBrowserPushAlerts(notifs, isBackgroundPoll) {
   });
 }
 
-// Item 9: Responsive Data Tables mobile card data-label enhancer
-function initResponsiveDataTables() {
-  document.querySelectorAll('.data-table').forEach(table => {
-    const headers = Array.from(table.querySelectorAll('thead th')).map(th => (th.textContent || '').trim());
-    if (!headers.length) return;
-    table.querySelectorAll('tbody tr').forEach(tr => {
-      if (tr.querySelector('td[colspan]')) return;
-      Array.from(tr.children).forEach((td, idx) => {
-        if (headers[idx] && !td.getAttribute('data-label')) {
-          td.setAttribute('data-label', headers[idx]);
-        }
-      });
+// Item 9: Responsive Data Tables mobile card data-label enhancer (supports dynamic row updates)
+function applyDataTableLabels(table) {
+  const headers = Array.from(table.querySelectorAll('thead th')).map(th => (th.textContent || '').trim());
+  if (!headers.length) return;
+  table.querySelectorAll('tbody tr').forEach(tr => {
+    if (tr.querySelector('td[colspan]')) return;
+    Array.from(tr.children).forEach((td, idx) => {
+      if (headers[idx] && !td.getAttribute('data-label')) {
+        td.setAttribute('data-label', headers[idx]);
+      }
     });
   });
 }
+
+function initResponsiveDataTables() {
+  document.querySelectorAll('table.data-table, table.totp-table').forEach(table => {
+    applyDataTableLabels(table);
+    const tbody = table.querySelector('tbody');
+    if (tbody && !tbody.dataset.responsiveObserved && typeof MutationObserver !== 'undefined') {
+      tbody.dataset.responsiveObserved = '1';
+      const obs = new MutationObserver(() => applyDataTableLabels(table));
+      obs.observe(tbody, { childList: true });
+    }
+  });
+}
+window.initResponsiveDataTables = initResponsiveDataTables;
 
 document.addEventListener('DOMContentLoaded', function() {
   restorePendingUrgentPopups();

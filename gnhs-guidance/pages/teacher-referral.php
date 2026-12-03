@@ -202,21 +202,47 @@ function validateReferralSpam(text) {
   if (clean.length < 30) {
     return { valid: false, message: 'Observations must be at least 30 characters long to provide sufficient detail (currently ' + clean.length + ' characters).' };
   }
-  const words = clean.split(/\s+/).filter(w => w.length > 0);
+  const words = clean.split(/\\s+/).filter(w => w.length > 0);
   if (words.length > 400) {
     return { valid: false, message: 'Observations exceed the 400-word ceiling (currently ' + words.length + ' words). Please shorten your observations.' };
   }
+  // Reject Lorem Ipsum & boilerplate placeholder phrases
+  if (/\\b(lorem\\s+ipsum|dolor\\s+sit\\s+amet|consectetur\\s+adipiscing|eiusmod\\s+tempor|incididunt\\s+ut\\s+labore|et\\s+dolore\\s+magna|quis\\s+nostrud\\s+exercitation|ullamco\\s+laboris|duis\\s+aute\\s+irure|excepteur\\s+sint\\s+occaecat|the\\s+quick\\s+brown\\s+fox)\\b/i.test(clean)) {
+    return { valid: false, message: 'Referral rejected: Placeholder text (such as Lorem Ipsum) is not accepted. Please write genuine observations.' };
+  }
+  // Reject excessive symbol / non-letter noise
+  const nonWs = clean.replace(/\\s+/g, '');
+  if (nonWs.length >= 10) {
+    const alnum = clean.replace(/[^a-zA-Z0-9]/g, '');
+    if ((alnum.length / nonWs.length) < 0.55) {
+      return { valid: false, message: 'Referral rejected: Observations contain excessive symbols or non-text characters.' };
+    }
+  }
   // Repeated characters 5+ consecutively
-  if (/(.)\1{4,}/u.test(clean)) {
+  if (/(.)\\1{4,}/u.test(clean)) {
     return { valid: false, message: 'Referral rejected: Observations contain repeated characters or symbols. Please provide meaningful observations.' };
   }
   // Repeating patterns (e.g. asdfasdfasdf)
-  if (/(.{2,8})\1{3,}/i.test(clean)) {
+  if (/(.{2,8})\\1{3,}/i.test(clean)) {
     return { valid: false, message: 'Referral rejected: Observations contain repeated patterns or spam text. Please describe your observations in natural words.' };
+  }
+  // Triple consecutive identical words
+  if (/\\b([a-zA-Z0-9]{2,})\\s+\\1\\s+\\1\\b/i.test(clean)) {
+    return { valid: false, message: 'Referral rejected: Observations contain repeatedly pasted spam words.' };
+  }
+  // Spam / placeholder lexicon
+  const spamLexicon = new Set(['lorem','ipsum','dolor','amet','consectetur','adipiscing','elit','eiusmod','tempor','incididunt','labore','dolore','magna','aliqua','enim','minim','veniam','quis','nostrud','exercitation','ullamco','laboris','nisi','aliquip','commodo','consequat','irure','reprehenderit','voluptate','velit','esse','cillum','fugiat','nulla','pariatur','excepteur','occaecat','cupidatat','proident','culpa','deserunt','mollit','poop','poops','poopoo','peepee','fart','farts','crap','blah','blabla','bleh','spam','spams','spamming','asdf','qwer','zxcv','hjkl','foo','bar','baz','qux','placeholder','dummy','skibidi','gyatt']);
+  let junkHits = 0;
+  for (const w of words) {
+    const tok = w.replace(/[^a-zA-Z]/g, '').toLowerCase();
+    if (tok && spamLexicon.has(tok)) junkHits++;
+  }
+  if (junkHits >= 3 || (words.length > 0 && (junkHits / words.length) >= 0.30 && junkHits >= 2) || (words.length <= 4 && junkHits >= 1)) {
+    return { valid: false, message: 'Referral rejected: Observations contain placeholder, nonsense, or spam wording. Please enter genuine observations.' };
   }
   // Vowel ratio
   const letters = clean.replace(/[^a-zA-Z]/g, '');
-  if (letters.length >= 20) {
+  if (letters.length >= 16) {
     const vowels = (letters.match(/[aeiouAEIOU]/g) || []).length;
     const ratio = vowels / letters.length;
     if (ratio < 0.15) {
@@ -229,7 +255,7 @@ function validateReferralSpam(text) {
   // Repeated words
   if (words.length >= 6) {
     const unique = new Set(words.map(w => w.toLowerCase()));
-    if (unique.size / words.length < 0.35) {
+    if (unique.size / words.length < 0.40) {
       return { valid: false, message: 'Referral rejected: Observations contain excessively repeated words. Please provide detailed observations.' };
     }
   }

@@ -77,8 +77,8 @@ $insertStmt = $db->prepare("
     INSERT INTO users (
         first_name, last_name, middle_name, suffix,
         id_number, email, password, role, position,
-        grade_section, avatar_initials
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        grade_section, avatar_initials, birthday, age
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ");
 
 try {
@@ -86,16 +86,16 @@ try {
 
     foreach ($students as $idx => $s) {
         $rowNum   = $idx + 1;
-        $first    = trim($s['first_name'] ?? '');
-        $last     = trim($s['last_name'] ?? '');
-        $middle   = trim($s['middle_name'] ?? '');
-        $suffix   = trim($s['suffix'] ?? '');
-        $lrn      = trim($s['id_number'] ?? ($s['lrn'] ?? ''));
-        $email    = trim($s['email'] ?? '');
-        $grade    = trim($s['grade_level'] ?? '');
-        $sec      = trim($s['section'] ?? '');
-        $pass     = trim($s['temporary_password'] ?? '');
-        $position = trim($s['position'] ?? '');
+        $first    = trim(normalizeUtf8String((string)($s['first_name'] ?? '')));
+        $last     = trim(normalizeUtf8String((string)($s['last_name'] ?? '')));
+        $middle   = trim(normalizeUtf8String((string)($s['middle_name'] ?? '')));
+        $suffix   = trim(normalizeUtf8String((string)($s['suffix'] ?? '')));
+        $lrn      = trim(normalizeUtf8String((string)($s['id_number'] ?? ($s['lrn'] ?? ''))));
+        $email    = trim(normalizeUtf8String((string)($s['email'] ?? '')));
+        $grade    = trim(normalizeUtf8String((string)($s['grade_level'] ?? '')));
+        $sec      = trim(normalizeUtf8String((string)($s['section'] ?? '')));
+        $pass     = trim(normalizeUtf8String((string)($s['temporary_password'] ?? '')));
+        $position = trim(normalizeUtf8String((string)($s['position'] ?? '')));
 
         $rawRole = $isTeacher ? 'student' : strtolower(trim($s['role'] ?? $defaultRole));
         $rowRole = 'student';
@@ -215,7 +215,20 @@ try {
         }
 
         $hashedPassword = password_hash($pass, PASSWORD_DEFAULT);
-        $initials = strtoupper(substr($first, 0, 1) . substr($last, 0, 1));
+        $initials = mb_strtoupper(mb_substr($first, 0, 1, 'UTF-8') . mb_substr($last, 0, 1, 'UTF-8'), 'UTF-8');
+        $bdayRaw = trim((string)($s['birthday'] ?? ''));
+        $bdayVal = null;
+        $ageVal  = null;
+        if ($bdayRaw !== '') {
+            $bdt = DateTime::createFromFormat('Y-m-d', $bdayRaw) ?: (@strtotime($bdayRaw) ? new DateTime(date('Y-m-d', strtotime($bdayRaw))) : null);
+            if ($bdt && $bdt <= new DateTime('today')) {
+                $a = (int)$bdt->diff(new DateTime('today'))->y;
+                if ($a >= 5 && $a <= 100) {
+                    $bdayVal = $bdt->format('Y-m-d');
+                    $ageVal  = $a;
+                }
+            }
+        }
 
         $insertStmt->execute([
             $first,
@@ -228,7 +241,9 @@ try {
             $rowRole,
             $position ?: null,
             $fullGradeSec ?: null,
-            $initials
+            $initials,
+            $bdayVal,
+            $ageVal
         ]);
 
         $results[] = [

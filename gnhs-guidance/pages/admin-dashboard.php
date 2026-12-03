@@ -4,12 +4,12 @@ require_once __DIR__ . '/../includes/layout.php';
 $user = requireLogin('admin');
 $db   = getDB();
 
-// Summary stats
-$totalCases   = (int)$db->query("SELECT COUNT(*) FROM cases")->fetchColumn();
-$pendingCases = (int)$db->query("SELECT COUNT(*) FROM cases WHERE status='pending'")->fetchColumn();
-$resolved     = (int)$db->query("SELECT COUNT(*) FROM cases WHERE status='resolved'")->fetchColumn();
-$highPrio     = (int)$db->query("SELECT COUNT(*) FROM cases WHERE priority='high' AND status NOT IN ('resolved','closed')")->fetchColumn();
-$totalRefs    = (int)$db->query("SELECT COUNT(*) FROM referrals WHERE status='pending'")->fetchColumn();
+// Summary stats (strictly excluding soft-deleted records for accurate KPI alignment)
+$totalCases   = (int)$db->query("SELECT COUNT(*) FROM cases WHERE deleted_at IS NULL")->fetchColumn();
+$pendingCases = (int)$db->query("SELECT COUNT(*) FROM cases WHERE deleted_at IS NULL AND status='pending'")->fetchColumn();
+$resolved     = (int)$db->query("SELECT COUNT(*) FROM cases WHERE deleted_at IS NULL AND status IN ('resolved','closed')")->fetchColumn();
+$highPrio     = (int)$db->query("SELECT COUNT(*) FROM cases WHERE deleted_at IS NULL AND priority='high' AND status NOT IN ('resolved','closed')")->fetchColumn();
+$totalRefs    = (int)$db->query("SELECT COUNT(*) FROM referrals WHERE deleted_at IS NULL AND status='pending'")->fetchColumn();
 $students     = (int)$db->query("SELECT COUNT(*) FROM users WHERE role='student' AND is_active=1")->fetchColumn();
 
 // Recent cases
@@ -17,11 +17,13 @@ $recentCases = $db->query("SELECT c.*,
     CASE WHEN c.is_anonymous=1 THEN 'Anonymous' ELSE CONCAT(s.first_name,' ',s.last_name) END AS student_name,
     CASE WHEN c.is_anonymous=1 THEN 'Confidential' ELSE s.grade_section END AS grade_section
     FROM cases c LEFT JOIN users s ON c.student_id=s.id
+    WHERE c.deleted_at IS NULL
     ORDER BY c.submitted_at DESC, c.id DESC LIMIT 8")->fetchAll();
 
 // Recent referrals
 $recentRefs = $db->query("SELECT r.*,CONCAT(t.first_name,' ',t.last_name) AS teacher_name
     FROM referrals r JOIN users t ON r.teacher_id=t.id
+    WHERE r.deleted_at IS NULL
     ORDER BY r.submitted_at DESC, r.id DESC LIMIT 5")->fetchAll();
 
 function badge(string $s): string {

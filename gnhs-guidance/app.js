@@ -1355,7 +1355,7 @@ function buildReviewModal(c, notes, session, externalRef = null) {
     ${sentimentBannerCard}
     <div class="review-grid">
     <div style="min-width:0">
-      ${c.ai_summary ? `<div class="ai-box" style="margin-bottom:18px;padding:18px 20px;border-left:4px solid var(--blue);background:rgba(37,99,235,0.05);border-radius:10px"><div class="ai-box-label" style="color:var(--blue);font-size:13.5px;font-weight:800;margin-bottom:8px;letter-spacing:0.3px"><i class="fas fa-magic"></i> AI Summary</div><div class="ai-box-text" style="font-size:15px;line-height:1.68;overflow-wrap:break-word">${escapeHtml(c.ai_summary)}</div></div>` : ''}
+      ${c.ai_summary ? `<div class="ai-box" style="margin-bottom:18px;padding:18px 20px;border-left:4px solid var(--blue);border-radius:10px"><div class="ai-box-label" style="font-size:13.5px;font-weight:800;margin-bottom:8px;letter-spacing:0.3px"><i class="fas fa-magic"></i> AI Summary</div><div class="ai-box-text" style="font-size:15px;line-height:1.68;overflow-wrap:break-word">${escapeHtml(c.ai_summary)}</div></div>` : ''}
       <div style="margin-bottom:16px;background:var(--bg2);padding:20px 22px;border-radius:10px;border:1px solid var(--border)">
         <div style="font-size:13px;font-weight:800;color:var(--text-2);margin-bottom:12px;text-transform:uppercase;letter-spacing:0.8px"><i class="fas fa-quote-left" style="color:var(--maroon)"></i> Student's Description</div>
         <div class="concern-text" style="font-size:15px;line-height:1.75;color:var(--text);background:transparent;padding:0;border:none;white-space:pre-wrap;overflow-wrap:break-word">${escapeHtml(c.description)}</div>
@@ -1456,19 +1456,19 @@ function buildReviewModal(c, notes, session, externalRef = null) {
         <label>Schedule Counseling Session <span style="font-size:11px;font-weight:normal;color:var(--text-3)">(Present or future date/time only)</span></label>
         <div class="input-wrap"><i class="fas fa-calendar"></i><input type="datetime-local" id="session-dt" min="${new Date(Date.now() - new Date().getTimezoneOffset()*60000).toISOString().slice(0, 16)}"></div>
       </div>
-      <div class="form-row" style="display:flex;gap:10px;margin-top:10px">
-        <div class="form-group" style="flex:1">
+      <div class="form-row" style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
+        <div class="form-group" style="margin-bottom:0">
           <label>Session Mode</label>
           <div class="select-wrap"><i class="fas fa-video"></i>
-            <select id="session-type-sel" onchange="const isO = (this.value==='online'||this.value==='virtual'); if($('caseMeetingLinkGroup')) $('caseMeetingLinkGroup').style.display = isO ? 'block' : 'none'; if(isO && $('session-location') && $('session-location').value==='Guidance Office'){$('session-location').value='Virtual Online Meeting';}">
+            <select id="session-type-sel" onchange="const isO = (this.value==='online'||this.value==='virtual'); if($('caseMeetingLinkGroup')) $('caseMeetingLinkGroup').style.display = isO ? 'block' : 'none'; if(isO && $('session-location') && $('session-location').value==='Guidance Office'){$('session-location').value='Virtual Online Meeting';$('session-location').title='Virtual Online Meeting';}">
               <option value="in-person">In-Person</option>
               <option value="online">Online / Virtual</option>
             </select>
           </div>
         </div>
-        <div class="form-group" style="flex:1">
+        <div class="form-group" style="margin-bottom:0">
           <label>Location / Room</label>
-          <div class="input-wrap"><i class="fas fa-map-marker-alt"></i><input type="text" id="session-location" value="Guidance Office" placeholder="Guidance Office"></div>
+          <div class="input-wrap"><i class="fas fa-map-marker-alt"></i><input type="text" id="session-location" value="Guidance Office" placeholder="Guidance Office" title="Guidance Office" oninput="this.title=this.value" style="width:100%"></div>
         </div>
       </div>
       <div class="form-group" id="caseMeetingLinkGroup" style="display:none;margin-top:10px">
@@ -1480,7 +1480,7 @@ function buildReviewModal(c, notes, session, externalRef = null) {
         <button type="button" class="btn-message-student" style="padding:9px 12px;font-size:12.5px" onclick="goToCaseChat(${c.id || _activeCaseId})">
           <i class="fas fa-comment-dots"></i> Message Student
         </button>
-        <button type="button" class="btn-message-teacher" style="padding:9px 12px;font-size:12.5px" onclick="goToTeacherChatFromCase(${c.id || _activeCaseId}, ${!!(c.is_anonymous == 1 || c.is_anonymous === '1' || c.is_anonymous === true)})">
+        <button type="button" class="btn-message-student" style="padding:9px 12px;font-size:12.5px" onclick="goToTeacherChatFromCase(${c.id || _activeCaseId}, ${!!(c.is_anonymous == 1 || c.is_anonymous === '1' || c.is_anonymous === true)})">
           <i class="fas fa-chalkboard-teacher"></i> Message Teacher
         </button>
       </div>
@@ -1500,10 +1500,10 @@ function buildReviewModal(c, notes, session, externalRef = null) {
         <button class="btn-primary" id="saveCaseBtn" style="font-size:12.5px;padding:8px 14px" onclick="saveCase()"><i class="fas fa-save"></i> Save Status</button>
       </div>
       <div style="margin-top:8px;border-top:1px dashed var(--border);padding-top:8px;display:flex;flex-direction:column;gap:6px">
-        <button type="button" class="btn-sm-outline" style="width:100%;border-color:#2563eb;color:#2563eb;font-size:11.5px;padding:6px 10px;font-weight:700" onclick="printActiveReviewCasePdf()">
+        <button type="button" class="btn-sm-outline" style="width:100%;font-size:11.5px;padding:7px 10px;font-weight:700" onclick="printActiveReviewCasePdf()">
           <i class="fas fa-file-pdf"></i> Save as PDF / Print Case Report
         </button>
-        <button type="button" class="btn-sm-outline" style="width:100%;border-color:#dc2626;color:#dc2626;font-size:11.5px;padding:6px 10px" onclick="softDeleteCaseModal(${c.id || _activeCaseId}, '${escapeHtml(c.case_number || '')}')">
+        <button type="button" class="btn-sm-outline btn-action-soft-delete" style="width:100%;border-color:#dc2626;color:#dc2626;font-size:11.5px;padding:7px 10px;font-weight:700" onclick="softDeleteCaseModal(${c.id || _activeCaseId}, '${escapeHtml(c.case_number || '')}')">
           <i class="fas fa-box-archive"></i> Soft Delete (Preserve in Legal History)
         </button>
       </div>
@@ -1574,10 +1574,12 @@ async function loadCounselorWorkloadForCase(caseId, currentAssignedId) {
       wrap.textContent = 'No active counselors found.';
       return;
     }
-    const opts = d.counselors.map(co => {
+    const opts = d.counselors.map((co, idx) => {
       const badge = co.suggested ? ' ★ Best' : '';
-      const sel = Number(co.id) === Number(currentAssignedId) ? ' selected' : '';
-      return `<option value="${co.id}"${sel}>${escapeHtml(co.full_name)} (${co.active_cases} Active · ${co.load_status}${badge})</option>`;
+      const isCur = Number(co.id) === Number(currentAssignedId);
+      const curTag = isCur ? ' · Current' : '';
+      const sel = (idx === 0) ? ' selected' : '';
+      return `<option value="${co.id}"${sel}>${escapeHtml(co.full_name)} (${co.active_cases} Active · ${co.load_status}${badge}${curTag})</option>`;
     }).join('');
     wrap.innerHTML = `
       <div style="display:flex;gap:6px;align-items:center;min-width:0">

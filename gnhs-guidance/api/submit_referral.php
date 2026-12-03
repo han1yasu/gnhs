@@ -23,6 +23,17 @@ if (!$quality['valid']) {
 if (strlen($studentName) < 3) {
     jsonOut(['success'=>false, 'message'=>'Student name must be at least 3 characters long.']);
 }
+$stuNameQuality = validateContentQuality($studentName, 3, 20);
+if (!$stuNameQuality['valid']) {
+    jsonOut(['success'=>false, 'message'=>'Student name contains invalid, spam, or placeholder text. Please enter a valid student name.']);
+}
+if (str_starts_with($concernType, 'Other:')) {
+    $otherText = trim(substr($concernType, 6));
+    $otherQ = validateContentQuality($otherText, 3, 25);
+    if (!$otherQ['valid']) {
+        jsonOut(['success'=>false, 'message'=>'Please provide a valid concern category specification.']);
+    }
+}
 
 // Profanity filter
 if (containsProfanity($studentName) || containsProfanity($observations)) {
@@ -81,13 +92,16 @@ $writeReferral = function () use ($raw, $user, $studentName, $gradeSection, $con
     }
     $newRefId = (int)$db->lastInsertId();
 
-    // Notify admins (flag urgent urgency for immediate popup & browser push alerts)
+    // Notify admins (treat Urgent referrals identically to High Priority cases for upper-right popup & push alerts)
     $admins = $db->query("SELECT id FROM users WHERE role IN ('admin','super_admin') AND COALESCE(is_active,1)=1")->fetchAll();
     $ns = $db->prepare("INSERT INTO notifications (user_id,title,message,type) VALUES (?,?,?,'referral')");
     $isUrgentRef = (strtolower($urgency) === 'urgent');
-    $refAlertTitle = $isUrgentRef ? "URGENT REFERRAL ALERT — $refNum" : "New Referral: $refNum";
+    $refAlertTitle = $isUrgentRef ? "URGENT REFERRAL ALERT — Referral: $refNum" : "New Referral: $refNum";
+    $refAlertMsg = $isUrgentRef
+        ? "Teacher {$user['first_name']} {$user['last_name']} raised an URGENT referral ($refNum) for {$studentName} requiring immediate attention."
+        : "Teacher {$user['first_name']} {$user['last_name']} submitted a ".strtoupper($urgency)." urgency referral ($refNum) for {$studentName}.";
     foreach ($admins as $a) {
-        $ns->execute([$a['id'],$refAlertTitle,"Teacher {$user['first_name']} {$user['last_name']} submitted a ".strtoupper($urgency)." urgency referral for {$studentName}."]);
+        $ns->execute([$a['id'], $refAlertTitle, $refAlertMsg]);
     }
     logAuditEvent($db, $user, 'SUBMIT_REFERRAL', 'referral', $newRefId, (string)$refNum, "Urgency: {$urgency}; Type: {$concernType}");
 

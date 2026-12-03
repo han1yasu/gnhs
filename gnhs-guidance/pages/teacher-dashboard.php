@@ -8,11 +8,11 @@ $uid  = $user['id'];
 // Get teacher's advisory class
 $advisoryClass = $user['advisory_class'] ?? null;
 
-// Stats
-$totalRefs = (int)$db->query("SELECT COUNT(*) FROM referrals WHERE teacher_id=$uid")->fetchColumn();
-$pending   = (int)$db->query("SELECT COUNT(*) FROM referrals WHERE teacher_id=$uid AND status='pending'")->fetchColumn();
-$resolved  = (int)$db->query("SELECT COUNT(*) FROM referrals WHERE teacher_id=$uid AND status='resolved'")->fetchColumn();
-$urgent    = (int)$db->query("SELECT COUNT(*) FROM referrals WHERE teacher_id=$uid AND urgency='urgent'")->fetchColumn();
+// Stats (scoped to this teacher's submitted referrals, excluding soft-deleted records)
+$totalRefs = (int)$db->query("SELECT COUNT(*) FROM referrals WHERE deleted_at IS NULL AND teacher_id=$uid")->fetchColumn();
+$pending   = (int)$db->query("SELECT COUNT(*) FROM referrals WHERE deleted_at IS NULL AND teacher_id=$uid AND status='pending'")->fetchColumn();
+$resolved  = (int)$db->query("SELECT COUNT(*) FROM referrals WHERE deleted_at IS NULL AND teacher_id=$uid AND status IN ('resolved','closed')")->fetchColumn();
+$urgent    = (int)$db->query("SELECT COUNT(*) FROM referrals WHERE deleted_at IS NULL AND teacher_id=$uid AND urgency='urgent'")->fetchColumn();
 
 // Advisory class students with cases (if advisory class is set)
 $advisoryStudents = [];
@@ -133,7 +133,7 @@ if ($advisoryClass) {
 }
 
 // Recent referrals by this teacher
-$recentRefs = $db->query("SELECT * FROM referrals WHERE teacher_id=$uid ORDER BY submitted_at DESC, id DESC LIMIT 5")->fetchAll();
+$recentRefs = $db->query("SELECT * FROM referrals WHERE deleted_at IS NULL AND teacher_id=$uid ORDER BY submitted_at DESC, id DESC LIMIT 5")->fetchAll();
 
 function urgencyBadge(string $u): string {
     $map = ['urgent'=>'priority-high','moderate'=>'priority-medium','low'=>'priority-low'];
@@ -294,19 +294,19 @@ $content = "
 <div class='summary-cards'>
   <div class='sum-card'>
     <div class='sum-icon' style='background:#fff0f0;color:var(--maroon)'><i class='fas fa-exchange-alt'></i></div>
-    <div><div class='sum-num'>$totalRefs</div><div class='sum-label'>Total Referrals</div></div>
+    <div><div class='sum-num'>$totalRefs</div><div class='sum-label'>My Referrals (Total)</div></div>
   </div>
   <div class='sum-card'>
     <div class='sum-icon' style='background:#fffbeb;color:#d97706'><i class='fas fa-clock'></i></div>
-    <div><div class='sum-num'>$pending</div><div class='sum-label'>Pending</div></div>
+    <div><div class='sum-num'>$pending</div><div class='sum-label'>Pending Referrals</div></div>
   </div>
   <div class='sum-card'>
     <div class='sum-icon' style='background:#f0fdf4;color:#16a34a'><i class='fas fa-check-circle'></i></div>
-    <div><div class='sum-num'>$resolved</div><div class='sum-label'>Resolved</div></div>
+    <div><div class='sum-num'>$resolved</div><div class='sum-label'>Resolved Referrals</div></div>
   </div>
   <div class='sum-card'>
     <div class='sum-icon' style='background:#fef2f2;color:#dc2626'><i class='fas fa-exclamation-triangle'></i></div>
-    <div><div class='sum-num'>$urgent</div><div class='sum-label'>Urgent</div></div>
+    <div><div class='sum-num'>$urgent</div><div class='sum-label'>Urgent Referrals</div></div>
   </div>
 </div>
 

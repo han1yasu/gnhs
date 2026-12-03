@@ -7,13 +7,13 @@ $db   = getDB();
 $statusFilter = $_GET['status'] ?? '';
 $search       = trim($_GET['q'] ?? '');
 
-$where = "WHERE 1=1";
+$where = "WHERE cs.deleted_at IS NULL";
 if ($statusFilter === 'completed') {
     $where .= " AND cs.status = 'completed'";
 } elseif ($statusFilter === 'cancelled') {
     $where .= " AND cs.status = 'cancelled'";
 } else {
-    // Keep active sessions loaded so user can click between Total, Scheduled, In Progress, and Ongoing with zero latency
+    // Keep active sessions loaded so user can click between Active, Scheduled, In Progress, and Ongoing with zero latency
     $where .= " AND cs.status != 'completed'";
 }
 if ($search) {
@@ -61,13 +61,13 @@ $sessions = $db->query("SELECT cs.*,
            ELSE 4 END,
       cs.session_date DESC")->fetchAll();
 
-// Counts for summary metrics
-$countTotal     = (int)$db->query("SELECT COUNT(*) FROM counseling_sessions")->fetchColumn();
-$countActive    = (int)$db->query("SELECT COUNT(*) FROM counseling_sessions WHERE status IN ('scheduled','in_progress','ongoing')")->fetchColumn();
-$countScheduled = (int)$db->query("SELECT COUNT(*) FROM counseling_sessions WHERE status='scheduled'")->fetchColumn();
-$countLive      = (int)$db->query("SELECT COUNT(*) FROM counseling_sessions WHERE status='in_progress'")->fetchColumn();
-$countOngoing   = (int)$db->query("SELECT COUNT(*) FROM counseling_sessions WHERE status='ongoing'")->fetchColumn();
-$countCompleted = (int)$db->query("SELECT COUNT(*) FROM counseling_sessions WHERE status='completed'")->fetchColumn();
+// Counts for summary metrics (excluding soft-deleted records)
+$countScheduled = (int)$db->query("SELECT COUNT(*) FROM counseling_sessions WHERE deleted_at IS NULL AND status='scheduled'")->fetchColumn();
+$countLive      = (int)$db->query("SELECT COUNT(*) FROM counseling_sessions WHERE deleted_at IS NULL AND status='in_progress'")->fetchColumn();
+$countOngoing   = (int)$db->query("SELECT COUNT(*) FROM counseling_sessions WHERE deleted_at IS NULL AND status='ongoing'")->fetchColumn();
+$countActive    = $countScheduled + $countLive + $countOngoing;
+$countTotal     = $countActive;
+$countCompleted = (int)$db->query("SELECT COUNT(*) FROM counseling_sessions WHERE deleted_at IS NULL AND status='completed'")->fetchColumn();
 
 $rows = '';
 foreach ($sessions as $s) {
@@ -174,9 +174,9 @@ $fCanc  = $statusFilter === 'cancelled' ? 'selected' : '';
 $content = <<<HTML
 <!-- Summary Metric Strip -->
 <div class="summary-cards" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom: 22px;">
-  <div class="sum-card session-stat-card" id="cardStatTotal" onclick="filterSessionByCard('')" title="Click to view all active sessions">
+  <div class="sum-card session-stat-card" id="cardStatTotal" onclick="filterSessionByCard('')" title="Click to view all active sessions (Scheduled + Live + Ongoing)">
     <div class="sum-icon" style="background:rgba(85,0,0,0.1);color:var(--maroon)"><i class="fas fa-calendar-check"></i></div>
-    <div><div class="sum-num">$countTotal</div><div class="sum-label">Total Sessions</div></div>
+    <div><div class="sum-num">$countActive</div><div class="sum-label">Active Sessions</div></div>
   </div>
   <div class="sum-card session-stat-card" id="cardStatScheduled" onclick="filterSessionByCard('scheduled')" title="Click to filter Appointed / Scheduled sessions">
     <div class="sum-icon" style="background:rgba(37,99,235,0.12);color:#2563eb"><i class="fas fa-clock"></i></div>

@@ -16,7 +16,7 @@ $content = <<<HTML
             <i class="fas fa-cloud-check"></i> <span id="draftStatusText">Auto-Save Ready</span>
           </span>
           <button type="button" id="btnClearDraft" onclick="clearConcernDraft(true)" class="btn-sm-outline" style="display:none;font-size:11.5px;padding:4px 10px" title="Discard saved draft">
-            <i class="fas fa-eraser"></i> Clear Draft
+            <i class="fas fa-eraser"></i> <span id="lblClearDraftText">Clear Draft</span>
           </button>
           <div style="display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--bg2)" role="group" aria-label="Language toggle">
             <button type="button" id="langBtnEn" onclick="setSubmitLanguage('en')" style="border:none;padding:5px 10px;font-size:11.5px;font-weight:800;cursor:pointer;background:var(--maroon);color:#fff">EN</button>
@@ -54,13 +54,13 @@ $content = <<<HTML
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
           <i class="fas fa-user-shield" style="color:#db2777;font-size:16px"></i>
           <div>
-            <strong style="color:#9d174d;font-size:13.5px;display:block">Student Needing Support (Affected Student)</strong>
-            <span style="font-size:12px;color:#be185d">Provide details of the student you are reporting for so counselors can reach out properly.</span>
+            <strong id="lblOtherBoxTitle" style="color:#9d174d;font-size:13.5px;display:block">Student Needing Support (Affected Student)</strong>
+            <span id="lblOtherBoxDesc" style="font-size:12px;color:#be185d">Provide details of the student you are reporting for so counselors can reach out properly.</span>
           </div>
         </div>
 
         <div class="form-group" style="margin-bottom:12px">
-          <label style="color:#9d174d">Affected Student's Full Name <span class="req">*</span></label>
+          <label style="color:#9d174d"><span id="lblAffectedName">Affected Student's Full Name</span> <span class="req">*</span></label>
           <div class="input-wrap">
             <i class="fas fa-user" style="color:#db2777"></i>
             <input type="text" id="reportedStudentName" placeholder="Full name of the student who is affected" style="background:#fff"/>
@@ -68,7 +68,7 @@ $content = <<<HTML
         </div>
 
         <div class="form-group" style="margin-bottom:0">
-          <label style="color:#9d174d">Affected Student's Grade &amp; Section <span class="opt-tag">(If known)</span></label>
+          <label style="color:#9d174d"><span id="lblAffectedGrade">Affected Student's Grade &amp; Section</span> <span class="opt-tag" id="lblIfKnown">(If known)</span></label>
           <div class="input-wrap">
             <i class="fas fa-graduation-cap" style="color:#db2777"></i>
             <input type="text" id="reportedStudentGrade" placeholder="e.g. Grade 10 - Rizal (Optional)" style="background:#fff"/>
@@ -104,7 +104,7 @@ $content = <<<HTML
           <span><i class="fas fa-user-shield" style="color:var(--maroon)"></i> <span id="lblTeacherChk">This concern involves my Class Adviser or a Subject Teacher</span></span>
         </label>
         <div id="teacherConcernWrap" style="display:none;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border)">
-          <div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;color:#9f1239">
+          <div id="lblTeacherNotice" style="background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;color:#9f1239">
             <i class="fas fa-lock"></i> <strong>Adviser Confidentiality Protection:</strong> Your class adviser will be strictly restricted from seeing this concern in their advisory portal. Only authorized Guidance Counselors will have access.
           </div>
           <div class="input-wrap">
@@ -118,8 +118,8 @@ $content = <<<HTML
       <div id="bullyingTip" class="evidence-tip-banner" style="display:none">
         <div class="etb-icon"><i class="fas fa-shield-alt"></i></div>
         <div class="etb-body">
-          <strong>Notice for Bullying / Harassment Reports</strong>
-          <p>If you have any evidence such as photos, screenshots of chat messages, or video clips, or if there were witnesses who saw what happened, you may provide them below. Both are <em>completely optional</em> — you do not have to provide any files or witnesses if you do not have them.</p>
+          <strong id="lblBullyingTipTitle">Notice for Bullying / Harassment Reports</strong>
+          <p id="lblBullyingTipBody">If you have any evidence such as photos, screenshots of chat messages, or video clips, or if there were witnesses who saw what happened, you may provide them below. Both are <em>completely optional</em> — you do not have to provide any files or witnesses if you do not have them.</p>
         </div>
       </div>
 
@@ -145,30 +145,30 @@ $content = <<<HTML
       <!-- Optional Witnesses Field -->
       <div class="form-group">
         <label style="display:flex;align-items:center;justify-content:space-between">
-          <span><i class="fas fa-users" style="color:var(--maroon);margin-right:6px"></i> Witnesses <span class="opt-tag">(Optional)</span></span>
-          <span id="witnessCountBadge" style="font-size:12px;font-weight:700;color:var(--text-3)"><span id="witnessCharCount">0</span> / 100 characters</span>
+          <span><i class="fas fa-users" style="color:var(--maroon);margin-right:6px"></i> <span id="lblWitnessTitle">Witnesses</span> <span class="opt-tag" id="lblWitnessOpt">(Optional)</span></span>
+          <span id="witnessCountBadge" style="font-size:12px;font-weight:700;color:var(--text-3)"><span id="witnessCharCount">0</span> / 100 <span id="lblWitCharUnit">characters</span></span>
         </label>
         <div class="input-wrap"><i class="fas fa-user-friends"></i><input type="text" id="witnesses" maxlength="100" placeholder="Full name of witness (e.g., Juan Dela Cruz) — Max 100 characters" oninput="updateWitnessCount(this)"/></div>
         <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px">
-          <span class="field-hint" style="margin:0">Leave blank if no one else was present or if you do not wish to specify.</span>
-          <span id="witnessWordBadge" style="font-size:11px;color:var(--text-3);white-space:nowrap"><span id="witnessWordCount">0</span> / 15 words</span>
+          <span class="field-hint" id="lblWitnessHint" style="margin:0">Leave blank if no one else was present or if you do not wish to specify.</span>
+          <span id="witnessWordBadge" style="font-size:11px;color:var(--text-3);white-space:nowrap"><span id="witnessWordCount">0</span> / 15 <span id="lblWitWordUnit">words</span></span>
         </div>
       </div>
 
       <!-- Optional Pictures & Videos Upload -->
       <div class="form-group">
         <label style="display:flex;align-items:center;justify-content:space-between">
-          <span><i class="fas fa-photo-film" style="color:var(--maroon);margin-right:6px"></i> Photos &amp; Videos Evidence <span class="opt-tag">(Optional)</span></span>
-          <span style="font-size:12px;font-weight:500;color:var(--text-3)">Max 100MB per file</span>
+          <span><i class="fas fa-photo-film" style="color:var(--maroon);margin-right:6px"></i> <span id="lblEvidenceTitle">Photos &amp; Videos Evidence</span> <span class="opt-tag" id="lblEvidenceOpt">(Optional)</span></span>
+          <span id="lblMaxPerFile" style="font-size:12px;font-weight:500;color:var(--text-3)">Max 100MB per file</span>
         </label>
 
         <input type="file" id="evidenceFiles" name="evidence[]" accept="image/*,video/*,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.mp4,.mov,.webm,.mkv,.avi,.3gp,.m4v" multiple style="display:none" onchange="handleFileSelect(this.files)"/>
         <label for="evidenceFiles" class="evidence-dropzone" id="evidenceDropzone" style="display:block;cursor:pointer">
           <div class="ed-icon"><i class="fas fa-cloud-arrow-up"></i></div>
-          <div class="ed-main"><strong>Choose files</strong>, drag &amp; drop, or <strong>paste (Ctrl+V)</strong> photos / videos here</div>
-          <div class="ed-sub">Supports JPG, PNG, WEBP, GIF, MP4, MOV, WEBM, MKV, HEIC (Max 100MB per file)</div>
+          <div class="ed-main" id="lblDropzoneMain"><strong>Choose files</strong>, drag &amp; drop, or <strong>paste (Ctrl+V)</strong> photos / videos here</div>
+          <div class="ed-sub" id="lblDropzoneSub">Supports JPG, PNG, WEBP, GIF, MP4, MOV, WEBM, MKV, HEIC (Max 100MB per file)</div>
           <div style="margin-top:10px">
-            <span class="btn-sm-primary" style="display:inline-flex;align-items:center;gap:6px"><i class="fas fa-folder-open"></i> Browse Files</span>
+            <span class="btn-sm-primary" id="lblBrowseFilesBtn" style="display:inline-flex;align-items:center;gap:6px"><i class="fas fa-folder-open"></i> Browse Files</span>
           </div>
           <div id="dropzoneCountBadge" style="display:none;margin-top:12px;">
             <span style="display:inline-flex;align-items:center;gap:6px;background:var(--maroon-pale);color:var(--maroon);font-weight:700;font-size:13px;padding:5px 14px;border-radius:20px;border:1px solid var(--maroon-tint)">
@@ -184,9 +184,9 @@ $content = <<<HTML
       <div class="form-group">
         <label id="lblPriority">Priority Level</label>
         <div class="prio-group">
-          <div class="prio-opt low-opt" onclick="selectPrio(this,'low')"><i class="fas fa-circle"></i> Low</div>
-          <div class="prio-opt med-opt selected" onclick="selectPrio(this,'medium')"><i class="fas fa-circle"></i> Medium</div>
-          <div class="prio-opt high-opt" onclick="selectPrio(this,'high')"><i class="fas fa-circle"></i> High</div>
+          <div class="prio-opt low-opt" id="prioOptLow" onclick="selectPrio(this,'low')"><i class="fas fa-circle"></i> <span id="lblPrioLow">Low</span></div>
+          <div class="prio-opt med-opt selected" id="prioOptMed" onclick="selectPrio(this,'medium')"><i class="fas fa-circle"></i> <span id="lblPrioMed">Medium</span></div>
+          <div class="prio-opt high-opt" id="prioOptHigh" onclick="selectPrio(this,'high')"><i class="fas fa-circle"></i> <span id="lblPrioHigh">High</span></div>
         </div>
       </div>
 
@@ -216,17 +216,17 @@ $content = <<<HTML
 
   <div class="form-sidebar">
     <div class="content-card info-card">
-      <h4><i class="fas fa-shield-heart" style="color:var(--maroon)"></i> Confidentiality</h4>
-      <p>Everything you share here, including photos, videos, and witness notes, is strictly confidential and accessible only to guidance counselors.</p>
+      <h4 id="lblSideConfTitle"><i class="fas fa-shield-heart" style="color:var(--maroon)"></i> Confidentiality</h4>
+      <p id="lblSideConfDesc">Everything you share here, including photos, videos, and witness notes, is strictly confidential and accessible only to guidance counselors.</p>
     </div>
     <div class="content-card info-card urgent-card">
-      <h4><i class="fas fa-exclamation-triangle"></i> In Immediate Danger?</h4>
-      <p>If you or someone else is in immediate danger, please seek help right away.</p>
-      <div class="urgent-contact"><i class="fas fa-phone"></i> Contact a teacher immediately</div>
+      <h4 id="lblSideDangerTitle"><i class="fas fa-exclamation-triangle"></i> In Immediate Danger?</h4>
+      <p id="lblSideDangerDesc">If you or someone else is in immediate danger, please seek help right away.</p>
+      <div class="urgent-contact" id="lblSideDangerAction"><i class="fas fa-phone"></i> Contact a teacher immediately</div>
     </div>
     <div class="content-card info-card">
-      <h4><i class="fas fa-question-circle" style="color:var(--maroon)"></i> What Happens Next?</h4>
-      <p>A counselor will review your concern and respond within 1-3 school days. You'll receive a notification when there's an update.</p>
+      <h4 id="lblSideNextTitle"><i class="fas fa-question-circle" style="color:var(--maroon)"></i> What Happens Next?</h4>
+      <p id="lblSideNextDesc">A counselor will review your concern and respond within 1-3 school days. You'll receive a notification when there's an update.</p>
     </div>
   </div>
 </div>
@@ -327,24 +327,50 @@ function updateWitnessCount(el) {
 
 function validateConcernSpam(text) {
   const clean = (text || '').trim();
-  const words = clean.split(/\s+/).filter(w => w.length > 0);
+  const words = clean.split(/\\s+/).filter(w => w.length > 0);
   if (clean.length < 100) {
     return { valid: false, message: 'Description must be at least 100 characters long to provide sufficient detail (currently ' + clean.length + ' characters). Please describe your concern in more detail.' };
   }
   if (words.length > 400) {
     return { valid: false, message: 'Description exceeds the 400-word ceiling (currently ' + words.length + ' words). Please shorten your description.' };
   }
+  // Reject Lorem Ipsum & boilerplate placeholder text
+  if (/\\b(lorem\\s+ipsum|dolor\\s+sit\\s+amet|consectetur\\s+adipiscing|eiusmod\\s+tempor|incididunt\\s+ut\\s+labore|et\\s+dolore\\s+magna|quis\\s+nostrud\\s+exercitation|ullamco\\s+laboris|duis\\s+aute\\s+irure|excepteur\\s+sint\\s+occaecat|the\\s+quick\\s+brown\\s+fox)\\b/i.test(clean)) {
+    return { valid: false, message: 'Submission rejected: Placeholder text (such as Lorem Ipsum) is not accepted. Please write your genuine concern.' };
+  }
+  // Reject excessive symbols / non-text characters
+  const nonWs = clean.replace(/\\s+/g, '');
+  if (nonWs.length >= 10) {
+    const alnum = clean.replace(/[^a-zA-Z0-9]/g, '');
+    if ((alnum.length / nonWs.length) < 0.55) {
+      return { valid: false, message: 'Submission rejected: Description contains excessive symbols or non-text characters.' };
+    }
+  }
   // Repeated characters 5+ consecutively
-  if (/(.)\1{4,}/u.test(clean)) {
+  if (/(.)\\1{4,}/u.test(clean)) {
     return { valid: false, message: 'Submission rejected: Description contains repeated characters or symbols. Please write a meaningful description of your concern.' };
   }
   // Repeating patterns (e.g. asdfasdfasdf)
-  if (/(.{2,8})\1{3,}/i.test(clean)) {
+  if (/(.{2,8})\\1{3,}/i.test(clean)) {
     return { valid: false, message: 'Submission rejected: Description contains repeated patterns or spam. Please write a clear description in normal words.' };
+  }
+  // Consecutive triple identical words (e.g. 'spam spam spam', 'poop poop poop')
+  if (/\\b([a-zA-Z0-9]{2,})\\s+\\1\\s+\\1\\b/i.test(clean)) {
+    return { valid: false, message: 'Submission rejected: Description contains repeatedly pasted spam words. Please write a genuine concern.' };
+  }
+  // Spam / placeholder / filler words lexicon
+  const spamLexicon = new Set(['lorem','ipsum','dolor','amet','consectetur','adipiscing','elit','eiusmod','tempor','incididunt','labore','dolore','magna','aliqua','enim','minim','veniam','quis','nostrud','exercitation','ullamco','laboris','nisi','aliquip','commodo','consequat','irure','reprehenderit','voluptate','velit','esse','cillum','fugiat','nulla','pariatur','excepteur','occaecat','cupidatat','proident','culpa','deserunt','mollit','poop','poops','poopoo','peepee','fart','farts','crap','blah','blabla','bleh','spam','spams','spamming','asdf','qwer','zxcv','hjkl','foo','bar','baz','qux','placeholder','dummy','skibidi','gyatt']);
+  let junkHits = 0;
+  for (const w of words) {
+    const tok = w.replace(/[^a-zA-Z]/g, '').toLowerCase();
+    if (tok && spamLexicon.has(tok)) junkHits++;
+  }
+  if (junkHits >= 3 || (words.length > 0 && (junkHits / words.length) >= 0.30 && junkHits >= 2)) {
+    return { valid: false, message: 'Submission rejected: Description contains placeholder, nonsense, or spam wording. Please write a genuine description.' };
   }
   // Vowel ratio
   const letters = clean.replace(/[^a-zA-Z]/g, '');
-  if (letters.length >= 20) {
+  if (letters.length >= 16) {
     const vowels = (letters.match(/[aeiouAEIOU]/g) || []).length;
     const ratio = vowels / letters.length;
     if (ratio < 0.15) {
@@ -357,7 +383,7 @@ function validateConcernSpam(text) {
   // Repeated words
   if (words.length >= 6) {
     const unique = new Set(words.map(w => w.toLowerCase()));
-    if (unique.size / words.length < 0.35) {
+    if (unique.size / words.length < 0.40) {
       return { valid: false, message: 'Submission rejected: Description contains excessively repeated words. Please write a detailed concern description.' };
     }
   }
@@ -669,6 +695,12 @@ async function submitConcern() {
     document.getElementById('subject').focus();
     return;
   }
+  const subLow = subject.toLowerCase();
+  if (/\\b(lorem|ipsum|poop|spam|asdf|qwer|zxcv|dummy|placeholder)\\b/i.test(subLow) || /(.)\\1{4,}/.test(subLow)) {
+    showMsg('submitMsg', 'Subject title cannot contain placeholder, spam, or gibberish text.');
+    document.getElementById('subject').focus();
+    return;
+  }
 
   // Pre-submission validation: 100 chars minimum, 400-word ceiling, spam / gibberish rejection
   const quality = validateConcernSpam(description);
@@ -821,47 +853,147 @@ const CONCERN_LANG_KEY  = 'gnhs_submit_lang_{$stuUid}';
 const SUBMIT_I18N = {
   en: {
     headerTitle: '<i class="fas fa-file-medical"></i> Submit a Concern',
+    draftReady: 'Auto-Save Ready',
+    clearDraft: 'Clear Draft',
     whoFor: 'Who are you submitting this concern for?',
     scopeSelfTitle: '<i class="fas fa-user"></i> Personal Concern',
     scopeSelfDesc: 'I am directly affected by this issue.',
     scopeOtherTitle: '<i class="fas fa-hand-holding-heart"></i> Another Student',
     scopeOtherDesc: 'I am reporting for someone who needs help.',
+    otherBoxTitle: 'Student Needing Support (Affected Student)',
+    otherBoxDesc: 'Provide details of the student you are reporting for so counselors can reach out properly.',
+    affectedName: "Affected Student's Full Name",
+    affectedNamePh: 'Full name of the student who is affected',
+    affectedGrade: "Affected Student's Grade & Section",
+    ifKnown: '(If known)',
+    affectedGradePh: 'e.g. Grade 10 - Rizal (Optional)',
     concernType: 'Type of Concern',
+    concernOpts: {
+      '': 'Select Concern Type',
+      bullying: 'Bullying',
+      academic_stress: 'Academic Stress',
+      emotional: 'Emotional / Mental Health',
+      family: 'Family Issues',
+      peer_conflict: 'Peer Conflict',
+      behavioral: 'Behavioral',
+      other: 'Other'
+    },
     otherSpecify: 'Please Specify',
+    otherPh: 'Specify your concern type',
     teacherChk: 'This concern involves my Class Adviser or a Subject Teacher',
+    teacherNotice: '<i class="fas fa-lock"></i> <strong>Adviser Confidentiality Protection:</strong> Your class adviser will be strictly restricted from seeing this concern in their advisory portal. Only authorized Guidance Counselors will have access.',
+    teacherNamePh: 'Name of Teacher / Adviser involved (Optional)',
+    bullyingTipTitle: 'Notice for Bullying / Harassment Reports',
+    bullyingTipBody: 'If you have any evidence such as photos, screenshots of chat messages, or video clips, or if there were witnesses who saw what happened, you may provide them below. Both are <em>completely optional</em> — you do not have to provide any files or witnesses if you do not have them.',
     subject: 'Subject / Title',
     subjectPh: 'Brief title of your concern',
     incidentDate: 'Incident Date',
     incidentHint: '(Cannot be future date)',
     descTitle: 'Describe Your Concern',
     descPh: 'Please describe your concern in detail (minimum 100 characters, max 400 words). Everything you share is confidential.',
+    witnessTitle: 'Witnesses',
+    optTag: '(Optional)',
+    witCharUnit: 'characters',
+    witWordUnit: 'words',
+    witnessPh: 'Full name of witness (e.g., Juan Dela Cruz) — Max 100 characters',
+    witnessHint: 'Leave blank if no one else was present or if you do not wish to specify.',
+    evidenceTitle: 'Photos & Videos Evidence',
+    maxPerFile: 'Max 100MB per file',
+    dropzoneMain: '<strong>Choose files</strong>, drag &amp; drop, or <strong>paste (Ctrl+V)</strong> photos / videos here',
+    dropzoneSub: 'Supports JPG, PNG, WEBP, GIF, MP4, MOV, WEBM, MKV, HEIC (Max 100MB per file)',
+    browseFilesBtn: '<i class="fas fa-folder-open"></i> Browse Files',
     priority: 'Priority Level',
+    prioLow: 'Low',
+    prioMed: 'Medium',
+    prioHigh: 'High',
     contactMethod: 'Preferred Contact Method',
+    contactOpts: {
+      in_person: 'In Person',
+      online: 'Online',
+      written: 'Written'
+    },
     anonOpt: 'Submit anonymously (your name will not be attached)',
     cancelBtn: 'Cancel',
-    submitBtn: 'Submit Concern'
+    submitBtn: 'Submit Concern',
+    sideConfTitle: '<i class="fas fa-shield-heart" style="color:var(--maroon)"></i> Confidentiality',
+    sideConfDesc: 'Everything you share here, including photos, videos, and witness notes, is strictly confidential and accessible only to guidance counselors.',
+    sideDangerTitle: '<i class="fas fa-exclamation-triangle"></i> In Immediate Danger?',
+    sideDangerDesc: 'If you or someone else is in immediate danger, please seek help right away.',
+    sideDangerAction: '<i class="fas fa-phone"></i> Contact a teacher immediately',
+    sideNextTitle: '<i class="fas fa-question-circle" style="color:var(--maroon)"></i> What Happens Next?',
+    sideNextDesc: "A counselor will review your concern and respond within 1-3 school days. You'll receive a notification when there's an update."
   },
   tl: {
     headerTitle: '<i class="fas fa-file-medical"></i> Magpasa ng Concern o Problema',
+    draftReady: 'Handa ang Auto-Save',
+    clearDraft: 'Burahin ang Draft',
     whoFor: 'Para kanino ang concern o ulat na ito?',
     scopeSelfTitle: '<i class="fas fa-user"></i> Personal na Concern',
     scopeSelfDesc: 'Ako mismo ang direktang naaapektuhan ng problemang ito.',
     scopeOtherTitle: '<i class="fas fa-hand-holding-heart"></i> Para sa Ibang Estudyante',
     scopeOtherDesc: 'Nagrereport ako para tulungan ang isang kaklase o kamag-aral.',
+    otherBoxTitle: 'Estudyanteng Nangangailangan ng Tulong',
+    otherBoxDesc: 'Ilagay ang detalye ng estudyanteng iyong tinutulungan upang maabutan siya ng tamang gabay mula sa Guidance Counselor.',
+    affectedName: 'Buong Pangalan ng Estudyanteng Apektado',
+    affectedNamePh: 'Buong pangalan ng estudyanteng apektado o nangangailangan ng tulong',
+    affectedGrade: 'Baitang at Seksyon ng Estudyanteng Apektado',
+    ifKnown: '(Kung alam)',
+    affectedGradePh: 'hal. Grade 10 - Rizal (Opsyonal)',
     concernType: 'Uri ng Concern',
+    concernOpts: {
+      '': 'Piliin ang Uri ng Concern',
+      bullying: 'Pambu-bully / Pang-aapi',
+      academic_stress: 'Stress sa Pag-aaral',
+      emotional: 'Emosyonal / Kalusugang Pangkaisipan',
+      family: 'Problema sa Pamilya',
+      peer_conflict: 'Alitan sa Kamag-aral o Kaibigan',
+      behavioral: 'Problema sa Pag-uugali',
+      other: 'Iba Pa'
+    },
     otherSpecify: 'Pakilagay o Tukuyin',
+    otherPh: 'Tukuyin ang iyong concern',
     teacherChk: 'Ang concern na ito ay may kinalaman sa aking Class Adviser o Guro',
+    teacherNotice: '<i class="fas fa-lock"></i> <strong>Proteksyon sa Kumpidensyalidad:</strong> Mahigpit na ipagbabawal na makita ng iyong Class Adviser ang sumbong na ito sa kanyang portal. Tanging mga awtorisadong Guidance Counselor lamang ang makakabasa.',
+    teacherNamePh: 'Pangalan ng Guro / Adviser na sangkot (Opsyonal)',
+    bullyingTipTitle: 'Paalala para sa Ulat ng Pambu-bully / Harassment',
+    bullyingTipBody: 'Kung mayroon kang ebidensya tulad ng mga larawan, screenshot ng chat, o video, o kung may mga nakasaksi sa pangyayari, maaari mo itong ilagay sa ibaba. Ang mga ito ay <em>ganap na opsyonal</em> — hindi kailangang magpasa kung wala.',
     subject: 'Paksa / Pamagat',
     subjectPh: 'Maikling pamagat ng iyong concern',
     incidentDate: 'Petsa ng Pangyayari',
     incidentHint: '(Hindi maaaring petsa sa hinaharap)',
     descTitle: 'Ilarawan ang Iyong Concern',
     descPh: 'Ikwento nang detalyado ang nangyari (hindi bababa sa 100 karakter, hanggang 400 salita). Kumpidensyal ang lahat ng iyong ibabahagi.',
+    witnessTitle: 'Mga Saksi / Nakakita',
+    optTag: '(Opsyonal)',
+    witCharUnit: 'karakter',
+    witWordUnit: 'salita',
+    witnessPh: 'Buong pangalan ng saksi (hal. Juan Dela Cruz) — Max 100 karakter',
+    witnessHint: 'Iwanang blangko kung walang ibang nakasaksi o kung ayaw pang tukuyin.',
+    evidenceTitle: 'Mga Larawan at Video na Ebidensya',
+    maxPerFile: 'Max 100MB bawat file',
+    dropzoneMain: '<strong>Pumili ng file</strong>, i-drag at i-drop, o i-<strong>paste (Ctrl+V)</strong> ang mga larawan o video rito',
+    dropzoneSub: 'Tumatanggap ng JPG, PNG, WEBP, GIF, MP4, MOV, WEBM, MKV, HEIC (Max 100MB bawat file)',
+    browseFilesBtn: '<i class="fas fa-folder-open"></i> Pumili ng mga File',
     priority: 'Antas ng Prayoridad',
+    prioLow: 'Mababa',
+    prioMed: 'Katamtaman',
+    prioHigh: 'Mataas',
     contactMethod: 'Nais na Paraan ng Pakikipag-ugnayan',
+    contactOpts: {
+      in_person: 'Personal (Sa Opisina)',
+      online: 'Online Chat',
+      written: 'Nakasulat'
+    },
     anonOpt: 'Ipasa nang anonymous (hindi ilalagay ang iyong pangalan)',
     cancelBtn: 'Kanselahin',
-    submitBtn: 'Ipasa ang Concern'
+    submitBtn: 'Ipasa ang Concern',
+    sideConfTitle: '<i class="fas fa-shield-heart" style="color:var(--maroon)"></i> Kumpidensyalidad',
+    sideConfDesc: 'Lahat ng iyong ibinabahagi rito — kabilang ang mga larawan, video, at pangalan ng saksi — ay mahigpit na kumpidensyal at mga Guidance Counselor lamang ang makakakita.',
+    sideDangerTitle: '<i class="fas fa-exclamation-triangle"></i> Nasa Panganib ba Ngayon?',
+    sideDangerDesc: 'Kung ikaw o ang ibang estudyante ay nasa agarang panganib, humingi agad ng tulong.',
+    sideDangerAction: '<i class="fas fa-phone"></i> Makipag-ugnayan agad sa guro',
+    sideNextTitle: '<i class="fas fa-question-circle" style="color:var(--maroon)"></i> Ano ang Susunod na Mangyayari?',
+    sideNextDesc: 'Susuriin ng Guidance Counselor ang iyong ulat at tutugon sa loob ng 1-3 araw ng klase. Makakatanggap ka ng abiso kapag may bagong tugon.'
   }
 };
 
@@ -878,26 +1010,91 @@ function setSubmitLanguage(lang) {
   }
   const setHtml = (id, v) => { const el = document.getElementById(id); if (el) el.innerHTML = v; };
   const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  const setPh   = (id, v) => { const el = document.getElementById(id); if (el) el.placeholder = v; };
+
   setHtml('lblHeaderTitle', dict.headerTitle);
+  const stEl = document.getElementById('draftStatusText');
+  if (stEl && (stEl.textContent === 'Auto-Save Ready' || stEl.textContent === 'Handa ang Auto-Save')) {
+    stEl.textContent = dict.draftReady;
+  }
+  setText('lblClearDraftText', dict.clearDraft);
   setText('lblWhoFor', dict.whoFor);
   setHtml('lblScopeSelfTitle', dict.scopeSelfTitle);
   setText('lblScopeSelfDesc', dict.scopeSelfDesc);
   setHtml('lblScopeOtherTitle', dict.scopeOtherTitle);
   setText('lblScopeOtherDesc', dict.scopeOtherDesc);
+
+  setText('lblOtherBoxTitle', dict.otherBoxTitle);
+  setText('lblOtherBoxDesc', dict.otherBoxDesc);
+  setText('lblAffectedName', dict.affectedName);
+  setPh('reportedStudentName', dict.affectedNamePh);
+  setText('lblAffectedGrade', dict.affectedGrade);
+  setText('lblIfKnown', dict.ifKnown);
+  setPh('reportedStudentGrade', dict.affectedGradePh);
+
   setText('lblConcernType', dict.concernType);
+  const ctSel = document.getElementById('concernType');
+  if (ctSel && dict.concernOpts) {
+    Array.from(ctSel.options).forEach(opt => {
+      if (Object.prototype.hasOwnProperty.call(dict.concernOpts, opt.value)) {
+        opt.textContent = dict.concernOpts[opt.value];
+      }
+    });
+  }
   setText('lblOtherSpecify', dict.otherSpecify);
+  setPh('otherConcern', dict.otherPh);
   setText('lblTeacherChk', dict.teacherChk);
+  setHtml('lblTeacherNotice', dict.teacherNotice);
+  setPh('reportedTeacherName', dict.teacherNamePh);
+  setText('lblBullyingTipTitle', dict.bullyingTipTitle);
+  setHtml('lblBullyingTipBody', dict.bullyingTipBody);
+
   setText('lblSubject', dict.subject);
-  const subInp = document.getElementById('subject'); if (subInp) subInp.placeholder = dict.subjectPh;
+  setPh('subject', dict.subjectPh);
   setText('lblIncidentDate', dict.incidentDate);
   setText('lblIncidentHint', dict.incidentHint);
   setText('lblDescTitle', dict.descTitle);
-  const dInp = document.getElementById('description'); if (dInp) dInp.placeholder = dict.descPh;
+  setPh('description', dict.descPh);
+
+  setText('lblWitnessTitle', dict.witnessTitle);
+  setText('lblWitnessOpt', dict.optTag);
+  setText('lblWitCharUnit', dict.witCharUnit);
+  setText('lblWitWordUnit', dict.witWordUnit);
+  setPh('witnesses', dict.witnessPh);
+  setText('lblWitnessHint', dict.witnessHint);
+
+  setText('lblEvidenceTitle', dict.evidenceTitle);
+  setText('lblEvidenceOpt', dict.optTag);
+  setText('lblMaxPerFile', dict.maxPerFile);
+  setHtml('lblDropzoneMain', dict.dropzoneMain);
+  setText('lblDropzoneSub', dict.dropzoneSub);
+  setHtml('lblBrowseFilesBtn', dict.browseFilesBtn);
+
   setText('lblPriority', dict.priority);
+  setText('lblPrioLow', dict.prioLow);
+  setText('lblPrioMed', dict.prioMed);
+  setText('lblPrioHigh', dict.prioHigh);
+
   setText('lblContactMethod', dict.contactMethod);
+  const pcSel = document.getElementById('preferredContact');
+  if (pcSel && dict.contactOpts) {
+    Array.from(pcSel.options).forEach(opt => {
+      if (Object.prototype.hasOwnProperty.call(dict.contactOpts, opt.value)) {
+        opt.textContent = dict.contactOpts[opt.value];
+      }
+    });
+  }
   setText('lblAnonOpt', dict.anonOpt);
   setText('btnCancelForm', dict.cancelBtn);
   setText('lblSubmitBtnText', dict.submitBtn);
+
+  setHtml('lblSideConfTitle', dict.sideConfTitle);
+  setText('lblSideConfDesc', dict.sideConfDesc);
+  setHtml('lblSideDangerTitle', dict.sideDangerTitle);
+  setText('lblSideDangerDesc', dict.sideDangerDesc);
+  setHtml('lblSideDangerAction', dict.sideDangerAction);
+  setHtml('lblSideNextTitle', dict.sideNextTitle);
+  setText('lblSideNextDesc', dict.sideNextDesc);
 }
 
 function saveConcernDraft() {

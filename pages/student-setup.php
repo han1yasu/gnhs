@@ -104,8 +104,11 @@ $middleName = $dbUser['middle_name'] ?? '';
         </div>
         
         <div class="form-row" style="margin-bottom: 22px;">
-            <label>Age</label>
-            <input type="number" id="age" class="setup-input" min="10" max="100" value="<?= htmlspecialchars($user['age'] ?? '') ?>" placeholder="e.g. 15" required>
+            <label>Birthday <span style="font-size:12px;opacity:0.8;font-weight:400">(Age is auto-computed)</span></label>
+            <input type="date" id="birthday" class="setup-input" max="<?= date('Y-m-d', strtotime('-10 years')) ?>" min="<?= date('Y-m-d', strtotime('-100 years')) ?>" value="<?= htmlspecialchars($user['birthday'] ?? '') ?>" oninput="updateComputedAgeDisplay()" onchange="updateComputedAgeDisplay()" required>
+            <div id="computedAgeBadge" style="margin-top:6px;font-size:12.5px;font-weight:700;color:#6ee7b7;display:<?= !empty($user['age']) ? 'block' : 'none' ?>;">
+                <?= !empty($user['age']) ? 'Computed Age: ' . (int)$user['age'] . ' years old' : '' ?>
+            </div>
         </div>
         
         <button type="submit" class="glass-btn" id="submitBtn" style="padding: 12px; font-size: 15px;">Save and Continue</button>
@@ -114,10 +117,46 @@ $middleName = $dbUser['middle_name'] ?? '';
 
 <script src="../theme.js?v=1.1"></script>
 <script>
+function calcAgeFromBirthday(bdayStr) {
+    if (!bdayStr) return null;
+    const b = new Date(bdayStr + 'T00:00:00');
+    if (isNaN(b.getTime())) return null;
+    const today = new Date();
+    let age = today.getFullYear() - b.getFullYear();
+    const m = today.getMonth() - b.getMonth();
+    if (m < 0 || (m === 0 && today.getDate() < b.getDate())) age--;
+    return age;
+}
+
+function updateComputedAgeDisplay() {
+    const val = document.getElementById('birthday')?.value || '';
+    const badge = document.getElementById('computedAgeBadge');
+    if (!badge) return;
+    const age = calcAgeFromBirthday(val);
+    if (age !== null && age >= 10 && age <= 100) {
+        badge.style.display = 'block';
+        badge.style.color = '#6ee7b7';
+        badge.textContent = 'Computed Age: ' + age + ' years old';
+    } else if (val) {
+        badge.style.display = 'block';
+        badge.style.color = '#fca5a5';
+        badge.textContent = 'Please select a valid birthday (age 10 to 100).';
+    } else {
+        badge.style.display = 'none';
+    }
+}
+
 async function completeSetup(e) {
     e.preventDefault();
     const btn = document.getElementById('submitBtn');
     const err = document.getElementById('errorMsg');
+    const birthdayVal = document.getElementById('birthday').value;
+    const calcAge = calcAgeFromBirthday(birthdayVal);
+    if (!birthdayVal || calcAge === null || calcAge < 10 || calcAge > 100) {
+        err.style.display = 'block';
+        err.textContent = 'Please select a valid birthday (computed age must be between 10 and 100).';
+        return;
+    }
     
     btn.disabled = true;
     btn.style.opacity = '0.7';
@@ -129,7 +168,7 @@ async function completeSetup(e) {
         middle_name: document.getElementById('middleName').value,
         last_name: document.getElementById('lastName').value,
         grade_section: document.getElementById('gradeSection').value,
-        age: document.getElementById('age').value
+        birthday: birthdayVal
     };
 
     try {

@@ -209,12 +209,25 @@ function smartAnalyzeStudentSentimentHeuristic(string $text): array {
  */
 function analyzeCaseIntakeFast(string $concernType, string $subject, string $description, string $priority = 'medium'): array {
     $description = trim($description);
+    if (function_exists('validateContentQuality')) {
+        $qCheck = validateContentQuality($description, 1, 1000);
+        if (!$qCheck['valid']) {
+            return [
+                'ai_summary'           => 'Entry flagged for non-standard or placeholder text; manual counselor verification advised.',
+                'sentiment_label'      => 'Calm / Neutral',
+                'sentiment_score'      => 10,
+                'flags'                => [],
+                'auto_escalate_urgent' => false,
+            ];
+        }
+    }
     $heuristic = smartAnalyzeStudentSentimentHeuristic($subject . "\n" . $description);
 
     if (!empty(getGeminiApiKeys()) && function_exists('curl_init') && $description !== '') {
         $typeLabel = ucfirst(str_replace('_', ' ', $concernType));
         $prompt = "You are a guidance counselor at Guinayang National High School.\n"
             . "Perform TWO tasks on this student concern (supports English & Tagalog/Taglish) and respond STRICTLY with valid JSON only (no markdown fences):\n"
+            . "IMPORTANT: Do NOT infer High Distress or Crisis for Lorem Ipsum, spam, test text, or mundane statements; rate those 0-20 Calm / Neutral with auto_escalate_urgent=false.\n"
             . "{\n"
             . "  \"ai_summary\": \"1-2 formal objective sentences (max 45 words). Always refer to 'The student' (never generic 'They').\",\n"
             . "  \"sentiment_label\": \"Crisis / Self-Harm\" | \"High Distress\" | \"Severe Anger\" | \"Moderate Concern\" | \"Calm / Neutral\",\n"
@@ -265,10 +278,23 @@ function analyzeCaseIntakeFast(string $concernType, string $subject, string $des
  */
 function analyzeStudentSentiment(string $subject, string $description, string $concernType = ''): array {
     $text = trim($subject . "\n" . $description);
+    if (function_exists('validateContentQuality')) {
+        $qCheck = validateContentQuality($description, 1, 1000);
+        if (!$qCheck['valid']) {
+            return [
+                'sentiment_label'      => 'Calm / Neutral',
+                'sentiment_score'      => 10,
+                'flags'                => [],
+                'auto_escalate_urgent' => false,
+                'summary'              => 'Low-quality, spam, or placeholder text detected; no genuine crisis sentiment verified.',
+            ];
+        }
+    }
     $heuristic = smartAnalyzeStudentSentimentHeuristic($text);
     if (!empty(getGeminiApiKeys()) && function_exists('curl_init') && $text !== '') {
         $prompt = "You are a school mental-health sentiment screening assistant.\n"
             . "Analyze the emotional sentiment and safety urgency of this student submission (supports English and Tagalog/Taglish), IGNORING the student's chosen category dropdown.\n"
+            . "IMPORTANT: Do NOT infer High Distress or Crisis for Lorem Ipsum, spam, placeholder, or mundane text; return score 0-20 Calm / Neutral with auto_escalate_urgent=false.\n"
             . "Look specifically for: self_harm / suicidal ideation, high emotional distress / hopelessness / abuse, or severe anger / violence threat.\n\n"
             . "Respond STRICTLY with JSON only (no markdown fences):\n"
             . "{\n"

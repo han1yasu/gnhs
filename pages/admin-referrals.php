@@ -20,15 +20,22 @@ if ($filterUrgency) $where .= " AND r.urgency='".addslashes($filterUrgency)."'";
 
 if ($search) {
     $s = addslashes($search);
-    $where .= " AND (
-        r.ref_number LIKE '%$s%'
-        OR r.student_name LIKE '%$s%'
-        OR r.grade_section LIKE '%$s%'
-        OR r.observations LIKE '%$s%'
-        OR t.first_name LIKE '%$s%'
-        OR t.last_name LIKE '%$s%'
-        OR CONCAT(t.first_name,' ',t.last_name) LIKE '%$s%'
-    )";
+    if (preg_match('/^#?(?:r-)?(\d+)$/i', $search, $rm)) {
+        $numOnly = ltrim($rm[1], '0');
+        $numOnly = $numOnly === '' ? '0' : $numOnly;
+        $padded4 = str_pad($numOnly, 4, '0', STR_PAD_LEFT);
+        $where .= " AND (LOWER(r.ref_number) = LOWER('R-" . addslashes($padded4) . "') OR LOWER(r.ref_number) = LOWER('" . addslashes($s) . "') OR CAST(REPLACE(UPPER(r.ref_number), 'R-', '') AS UNSIGNED) = " . (int)$numOnly . ")";
+    } else {
+        $where .= " AND (
+            r.ref_number LIKE '%$s%'
+            OR r.student_name LIKE '%$s%'
+            OR r.grade_section LIKE '%$s%'
+            OR r.observations LIKE '%$s%'
+            OR t.first_name LIKE '%$s%'
+            OR t.last_name LIKE '%$s%'
+            OR CONCAT(t.first_name,' ',t.last_name) LIKE '%$s%'
+        )";
+    }
 }
 
 $refs = $db->query("SELECT r.*, CONCAT(t.first_name,' ',t.last_name) AS teacher_name, t.email AS teacher_email,
@@ -46,8 +53,8 @@ $refs = $db->query("SELECT r.*, CONCAT(t.first_name,' ',t.last_name) AS teacher_
     )
     $where ORDER BY r.submitted_at DESC, r.id DESC")->fetchAll();
 
-$archivedCount = (int)$db->query("SELECT COUNT(*) FROM referrals WHERE status IN ('resolved','closed')")->fetchColumn();
-$activeCount   = (int)$db->query("SELECT COUNT(*) FROM referrals WHERE status NOT IN ('resolved','closed')")->fetchColumn();
+$archivedCount = (int)$db->query("SELECT COUNT(*) FROM referrals WHERE deleted_at IS NULL AND status IN ('resolved','closed')")->fetchColumn();
+$activeCount   = (int)$db->query("SELECT COUNT(*) FROM referrals WHERE deleted_at IS NULL AND status NOT IN ('resolved','closed')")->fetchColumn();
 
 if (!function_exists('urgencyBadge')) {
     function urgencyBadge(string $u): string {
@@ -129,7 +136,9 @@ foreach ($refs as $r) {
     ];
     $searchData = htmlspecialchars(strtolower(implode(' ', array_filter($searchTokens))), ENT_QUOTES);
 
-    $rows .= "<tr class='ref-row' data-search=\"$searchData\">
+    $refNumAttr = htmlspecialchars(strtolower($r['ref_number']), ENT_QUOTES);
+
+    $rows .= "<tr class='ref-row' data-ref-id='{$r['id']}' data-ref-num='$refNumAttr' data-search=\"$searchData\">
         <td><strong style='color:var(--maroon)'>{$r['ref_number']}</strong>$reopenBadge</td>
         <td>".htmlspecialchars($r['student_name'])."</td>
         <td>".htmlspecialchars($r['grade_section'])."</td>
@@ -198,7 +207,7 @@ $content = <<<HTML
 
   <div class="table-wrap">
     <table class="data-table">
-      <thead><tr><th>Ref #</th><th>Student</th><th>Grade/Section</th><th>Concern</th><th>Urgency</th><th>Referred By</th><th>Status</th><th>Date</th><th>Action</th></tr></thead>
+      <thead><tr><th>Referral #</th><th>Student</th><th>Grade/Section</th><th>Concern</th><th>Urgency</th><th>Referred By</th><th>Status</th><th>Date</th><th>Action</th></tr></thead>
       <tbody>$rows</tbody>
     </table>
   </div>
@@ -331,7 +340,20 @@ function filterReferralsLive(query) {
   let visibleCount = 0;
   rows.forEach(r => {
     const hay = r.getAttribute("data-search") || "";
-    const matched = tokens.every(tok => hay.includes(tok));
+    const refNumVal = (r.getAttribute("data-ref-num") || "").toLowerCase();
+    const refDigits = refNumVal.replace(/[^0-9]/g, "");
+    const matched = tokens.every(tok => {
+      const m = tok.match(/^#?(?:r-)?(\\d+)$/i);
+      if (m) {
+        const wantDigits = m[1];
+        const wantNum = parseInt(wantDigits, 10);
+        const haveNum = refDigits ? parseInt(refDigits, 10) : NaN;
+        if (!Number.isNaN(wantNum) && !Number.isNaN(haveNum) && wantNum === haveNum) return true;
+        if (wantDigits.length >= 2 && refDigits.includes(wantDigits)) return true;
+        return refNumVal === tok.toLowerCase();
+      }
+      return hay.includes(tok);
+    });
     r.style.display = matched ? "" : "none";
     if (matched) visibleCount++;
   });
@@ -377,6 +399,31 @@ document.addEventListener("DOMContentLoaded", function() {
       filterReferralsLive(input.value.trim());
     }
   }
+
+  // Auto-open referral modal when arriving from Notification Overview (?open_ref_num=R-XXXX or ?open_ref=ID)
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const openRefId = parseInt(params.get("open_ref") || "0", 10);
+    const openRefNum = (params.get("open_ref_num") || "").trim().toLowerCase();
+    let matchRow = null;
+    if (openRefId > 0) {
+      matchRow = document.querySelector(`.ref-row[data-ref-id="${openRefId}"]`);
+    } else if (openRefNum) {
+      const wantDigits = openRefNum.replace(/[^0-9]/g, "");
+      matchRow = Array.from(document.querySelectorAll(".data-table tbody tr.ref-row")).find(row => {
+        const rn = (row.getAttribute("data-ref-num") || "").toLowerCase();
+        if (rn === openRefNum) return true;
+        const rDigits = rn.replace(/[^0-9]/g, "");
+        return wantDigits && rDigits && parseInt(wantDigits, 10) === parseInt(rDigits, 10);
+      });
+    }
+    if (matchRow) {
+      const btn = matchRow.querySelector("button[data-ref]");
+      if (btn && typeof openRefModal === "function") {
+        setTimeout(() => openRefModal(btn), 120);
+      }
+    }
+  } catch (e) {}
 });
 
 function openRefModal(btn) {
@@ -411,7 +458,7 @@ function openRefModal(btn) {
     ${reopenBanner}
     <div class="review-grid" style="display:grid;grid-template-columns: 1.2fr 1fr; gap:25px; align-items:start">
       <div>
-        ${ref.ai_summary ? `<div class="ai-box" style="margin-bottom:20px;border-left:4px solid var(--blue);background:rgba(37,99,235,0.05)"><div class="ai-box-label" style="color:var(--blue);font-size:14px;margin-bottom:8px"><i class="fas fa-magic"></i> AI Summary</div><div class="ai-box-text" style="font-size:15px;line-height:1.6">${ref.ai_summary}</div></div>` : \'\'}
+        ${ref.ai_summary ? `<div class="ai-box" style="margin-bottom:20px;border-left:4px solid var(--blue)"><div class="ai-box-label" style="font-size:14px;margin-bottom:8px"><i class="fas fa-magic"></i> AI Summary</div><div class="ai-box-text" style="font-size:15px;line-height:1.6">${ref.ai_summary}</div></div>` : \'\'}
         <div style="margin-bottom:14px;background:var(--bg2);padding:20px;border-radius:8px;border:1px solid var(--border)">
           <div style="font-size:13px;font-weight:800;color:var(--text-2);margin-bottom:12px;text-transform:uppercase;letter-spacing:1px"><i class="fas fa-quote-left" style="color:var(--maroon)"></i> Teacher\'s Observations</div>
           <div class="concern-text" style="font-size:15px;line-height:1.7;color:var(--text);background:transparent;padding:0;border:none;white-space:pre-wrap;">${ref.observations}</div>
@@ -433,7 +480,7 @@ function openRefModal(btn) {
         <div class="form-group" style="margin-top:20px;border-top:1px solid var(--border);padding-top:20px">
           <label>Referred By</label>
           <div style="font-weight:600;margin-bottom:15px;">${ref.teacher_name}</div>
-          <button class="btn-primary" style="width:100%;background:var(--blue);display:flex;align-items:center;justify-content:center;gap:8px" onclick="goToReferralChat(${ref.id})">
+          <button class="btn-message-student" style="padding:9px 12px;font-size:13px" onclick="goToReferralChat(${ref.id})">
             <i class="fas fa-comment-dots"></i> Message Teacher
           </button>
         </div>
@@ -448,9 +495,9 @@ function openRefModal(btn) {
               <div style="font-size:11px;font-weight:700;color:#1d4ed8;text-transform:uppercase;margin-bottom:3px">
                 <i class="fas fa-calendar-check"></i> Session Appointed (${ref.session_status || "Scheduled"})
               </div>
-              <div style="font-size:13px;font-weight:700;color:var(--text)">${ref.session_date ? new Date(ref.session_date).toLocaleString([], {month:"short", day:"numeric", year:"numeric", hour:"2-digit", minute:"2-digit"}) : "Scheduled"}</div>
-              <div style="font-size:12px;color:var(--text-2);margin-top:3px">
-                Mode: <strong>${ref.session_type || "In-person"}</strong> &bull; ${ref.meeting_link ? `<a href="${ref.meeting_link}" target="_blank" style="color:#2563eb;font-weight:700"><i class="fas fa-video"></i> Join Virtual Link</a>` : (ref.location || "Guidance Office")}
+              <div style="font-size:13px;font-weight:700;color:#1e3a8a">${ref.session_date ? new Date(ref.session_date).toLocaleString([], {month:"short", day:"numeric", year:"numeric", hour:"2-digit", minute:"2-digit"}) : "Scheduled"}</div>
+              <div style="font-size:12px;color:#1e40af;margin-top:3px">
+                Mode: <strong>${ref.session_type || "In-person"}</strong> &bull; ${ref.meeting_link ? `<a href="${ref.meeting_link}" target="_blank" style="color:#1d4ed8;font-weight:700"><i class="fas fa-video"></i> Join Virtual Link</a>` : (ref.location || "Guidance Office")}
               </div>
             </div>
           ` : ""}
@@ -466,10 +513,10 @@ function openRefModal(btn) {
           <button class="btn-primary" style="flex:1" id="saveRefBtn" onclick="updateRefStatus(${ref.id})"><i class="fas fa-save"></i> Save</button>
         </div>
         <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:8px">
-          <button type="button" class="btn-sm-outline" style="width:100%;border-color:#16a34a;color:#16a34a;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;" onclick="archiveReferralDirect(${ref.id})">
+          <button type="button" class="btn-sm-outline" style="width:100%;border-color:#16a34a;color:#16a34a;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;font-weight:700;" onclick="archiveReferralDirect(${ref.id})">
             <i class="fas fa-check-circle"></i> Mark Resolved & Archive
           </button>
-          <button type="button" class="btn-sm-outline" style="width:100%;border-color:#dc2626;color:#dc2626;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;" onclick="printActiveRefPdf()">
+          <button type="button" class="btn-sm-outline" style="width:100%;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;" onclick="printActiveRefPdf()">
             <i class="fas fa-file-pdf"></i> Save as PDF / Print Slip
           </button>
         </div>

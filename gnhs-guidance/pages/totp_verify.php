@@ -24,9 +24,9 @@ if (empty($secret)) {
 }
 $_SESSION['pending_user']['totp_secret'] = $secret;
 
-$email = urlencode($pendingUser['email']);
-$issuer = urlencode('GNHS Guidance System');
-$otpauth = "otpauth://totp/$issuer:$email?secret=$secret&issuer=$issuer";
+$label = rawurlencode('GNHS Guidance System:' . $pendingUser['email']);
+$issuer = rawurlencode('GNHS Guidance System');
+$otpauth = "otpauth://totp/{$label}?secret={$secret}&issuer={$issuer}&algorithm=SHA1&digits=6&period=30";
 $qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=" . urlencode($otpauth) . "&t=" . time();
 ?>
 <!DOCTYPE html>
@@ -68,65 +68,48 @@ $qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=" . urle
 
     <button class="glass-btn" id="btnSubmit" onclick="verifyOTP()">Verify Code</button>
 
-    <?php if (!$isTotpEnabled): ?>
-    <div style="margin-top: 16px; background: rgba(16, 185, 129, 0.18); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 10px; padding: 10px 14px; color: #d1fae5; font-size: 13px;">
-        <i class="fas fa-qrcode" style="color:#34d399; margin-right:6px;"></i> Authenticator setup required. Scan the QR code or enter the key below.
+    <div id="setupWrapper" style="display:<?= !$isTotpEnabled ? 'block' : 'none' ?>;">
+      <div id="setupBanner" style="margin-top: 16px; background: rgba(16, 185, 129, 0.18); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 10px; padding: 10px 14px; color: #d1fae5; font-size: 13px;">
+          <i class="fas fa-qrcode" style="color:#34d399; margin-right:6px;"></i> <span id="setupBannerText">Authenticator setup required. Scan the QR code or enter the key below.</span>
+      </div>
+      <div class="glass-setup-box" id="setupSection" style="display:block; margin-top:14px;">
+          <p style="font-size: 13px; margin-bottom: 12px; color:rgba(255,255,255,0.9)">Scan this QR code with Google Authenticator, Microsoft Authenticator, or Authy:</p>
+          <div style="background:#fff; padding:10px; border-radius:12px; display:inline-block; margin-bottom:12px; box-shadow: 0 4px 16px rgba(0,0,0,0.3);">
+              <div id="qrcodeJs" style="display:none; width:160px; height:160px;"></div>
+              <img id="qrFallbackImg" src="<?= htmlspecialchars($qrUrl) ?>" alt="QR Code" style="width: 160px; height: 160px; display:block; border-radius:8px;">
+          </div>
+          
+          <div style="margin-top:10px; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.18); border-radius: 10px; padding: 12px 14px; text-align: center;">
+              <div style="font-size: 11px; font-weight:700; color: rgba(255,255,255,0.7); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">
+                  <i class="fas fa-key" style="color:#fbbf24; margin-right:4px;"></i> Manual Setup Key
+              </div>
+              <div style="display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap;">
+                  <code id="manualSecretKey" style="color:#fff; font-size:15px; font-weight:800; letter-spacing:2px; font-family: monospace; background: rgba(255,255,255,0.12); padding: 6px 12px; border-radius: 6px; user-select: all;"><?= htmlspecialchars(chunk_split($secret, 4, ' ')) ?></code>
+                  <button type="button" onclick="copySecretKey()" id="btnCopyKey" style="background:#550000; color:#fff; border:1px solid rgba(255,255,255,0.25); border-radius:6px; padding:6px 12px; font-size:12px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:5px; transition:0.2s">
+                      <i class="fas fa-copy"></i> Copy Key
+                  </button>
+              </div>
+              <span style="font-size: 11px; color: rgba(255,255,255,0.65); display:block; margin-top:8px;">If you can't scan: Open your Authenticator app &rarr; tap <strong>+</strong> &rarr; choose <strong>Enter setup key</strong> &rarr; paste the key.</span>
+          </div>
+      </div>
     </div>
-    <div class="glass-setup-box" id="setupSection" style="display:block; margin-top:14px;">
-        <p style="font-size: 13px; margin-bottom: 12px; color:rgba(255,255,255,0.9)">Scan this QR code with Google Authenticator, Microsoft Authenticator, or Authy:</p>
-        <div style="background:#fff; padding:10px; border-radius:12px; display:inline-block; margin-bottom:12px; box-shadow: 0 4px 16px rgba(0,0,0,0.3);">
-            <div id="qrcodeJs" style="display:none; width:160px; height:160px;"></div>
-            <img id="qrFallbackImg" src="<?= htmlspecialchars($qrUrl) ?>" alt="QR Code" style="width: 160px; height: 160px; display:block; border-radius:8px;">
-        </div>
-        
-        <div style="margin-top:10px; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.18); border-radius: 10px; padding: 12px 14px; text-align: center;">
-            <div style="font-size: 11px; font-weight:700; color: rgba(255,255,255,0.7); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">
-                <i class="fas fa-key" style="color:#fbbf24; margin-right:4px;"></i> Manual Setup Key
-            </div>
-            <div style="display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap;">
-                <code id="manualSecretKey" style="color:#fff; font-size:15px; font-weight:800; letter-spacing:2px; font-family: monospace; background: rgba(255,255,255,0.12); padding: 6px 12px; border-radius: 6px; user-select: all;"><?= htmlspecialchars(chunk_split($secret, 4, ' ')) ?></code>
-                <button type="button" onclick="copySecretKey('<?= htmlspecialchars($secret) ?>')" id="btnCopyKey" style="background:#550000; color:#fff; border:1px solid rgba(255,255,255,0.25); border-radius:6px; padding:6px 12px; font-size:12px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:5px; transition:0.2s">
-                    <i class="fas fa-copy"></i> Copy Key
-                </button>
-            </div>
-            <span style="font-size: 11px; color: rgba(255,255,255,0.65); display:block; margin-top:8px;">If you can't scan: Open your Authenticator app &rarr; tap <strong>+</strong> &rarr; choose <strong>Enter setup key</strong> &rarr; paste the key.</span>
-        </div>
-    </div>
-    <?php else: ?>
-    <div style="margin-top: 16px;">
-        <?php if ($isResetRequested): ?>
-        <div id="resetRequestedBadge" style="background: rgba(245, 158, 11, 0.2); border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 10px; padding: 12px; color: #fef08a; font-size: 13px; line-height: 1.4; text-align: left;">
+
+    <div id="resetControlsWrapper" style="margin-top: 16px; display:<?= $isTotpEnabled ? 'block' : 'none' ?>;">
+        <div id="resetRequestedBadge" style="display:<?= $isResetRequested ? 'block' : 'none' ?>; background: rgba(245, 158, 11, 0.2); border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 10px; padding: 12px; color: #fef08a; font-size: 13px; line-height: 1.4; text-align: left;">
             <div style="display:flex; align-items:center; gap:8px; font-weight:700; color:#fbbf24; margin-bottom:4px;">
-                <i class="fas fa-clock"></i> 2FA Reset Requested
+                <i class="fas fa-clock fa-spin"></i> 2FA Reset Requested — Waiting for Approval
             </div>
-            Your request is pending Counselor review. If you have access to your authenticator code, you can still enter it above!
+            Your request is pending Counselor review. This screen will automatically refresh with your new QR code and setup key the moment it is approved.
             <div style="margin-top:8px">
                 <button type="button" class="glass-setup-link" onclick="cancelTotpReset()" style="color:#fff;text-decoration:underline;background:none;border:none;cursor:pointer;font-size:12px;padding:0">
                     <i class="fas fa-undo"></i> Cancel 2FA reset request
                 </button>
             </div>
         </div>
-        <button type="button" class="glass-setup-link" id="lostAuthBtn" style="display:none" onclick="openTotpResetModal()">
+        <button type="button" class="glass-setup-link" id="lostAuthBtn" style="display:<?= $isResetRequested ? 'none' : 'inline-block' ?>" onclick="openTotpResetModal()">
             <i class="fas fa-question-circle"></i> Lost your authenticator app? Request 2FA Reset
         </button>
-        <?php else: ?>
-        <button type="button" class="glass-setup-link" id="lostAuthBtn" onclick="openTotpResetModal()">
-            <i class="fas fa-question-circle"></i> Lost your authenticator app? Request 2FA Reset
-        </button>
-        <div id="resetRequestedBadge" style="display:none; background: rgba(16, 185, 129, 0.2); border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 10px; padding: 12px; color: #a7f3d0; font-size: 13px; line-height: 1.4; text-align: left;">
-            <div style="display:flex; align-items:center; gap:8px; font-weight:700; color:#34d399; margin-bottom:4px;">
-                <i class="fas fa-check-circle"></i> Request Sent!
-            </div>
-            Your 2FA reset request was submitted to the Guidance Counselor. If you find your code, you can still enter it above.
-            <div style="margin-top:8px">
-                <button type="button" class="glass-setup-link" onclick="cancelTotpReset()" style="color:#fff;text-decoration:underline;background:none;border:none;cursor:pointer;font-size:12px;padding:0">
-                    <i class="fas fa-undo"></i> Cancel reset request
-                </button>
-            </div>
-        </div>
-        <?php endif; ?>
     </div>
-    <?php endif; ?>
 
     <div style="margin-top: 24px; text-align: center;">
         <a href="../index.html" style="color: rgba(255,255,255,0.8); font-size: 13px; text-decoration: none; display: inline-block; padding: 8px;"><i class="fas fa-arrow-left"></i> Go back to login page</a>
@@ -206,6 +189,14 @@ async function verifyOTP() {
         } else {
             err.style.display = 'block';
             err.textContent = data.message || 'Verification failed.';
+            if (data.locked) {
+                btn.innerHTML = '<i class="fas fa-lock"></i> Locked (Max 3 Attempts)';
+                btn.disabled = true;
+                btn.style.opacity = '0.6';
+                input.disabled = true;
+                input.value = '';
+                return;
+            }
             btn.innerHTML = 'Verify Code';
             btn.disabled = false;
             btn.style.opacity = '1';
@@ -322,7 +313,14 @@ async function cancelTotpReset() {
     } catch(e) {}
 }
 
-function copySecretKey(key) {
+let activeTotpSecret = <?= json_encode($secret) ?>;
+let activeTotpAuthUri = <?= json_encode($otpauth) ?>;
+let isResetApprovedPollRunning = false;
+let currentTotpEnabledState = <?= json_encode($isTotpEnabled) ?>;
+let currentTotpResetRequested = <?= json_encode($isResetRequested) ?>;
+
+function copySecretKey() {
+    const key = activeTotpSecret || '';
     if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(key).then(() => {
             const btn = document.getElementById('btnCopyKey');
@@ -362,27 +360,73 @@ function fallbackCopy(key) {
     document.body.removeChild(ta);
 }
 
-// Render vector QR code instantly with zero latency
-(function initQrCode() {
+function renderQrCode(otpauthUri, fallbackUrl) {
+    const qrBox = document.getElementById('qrcodeJs');
+    const imgFallback = document.getElementById('qrFallbackImg');
+    if (imgFallback && fallbackUrl) imgFallback.src = fallbackUrl;
     try {
-        if (typeof QRCode !== 'undefined') {
-            const qrBox = document.getElementById('qrcodeJs');
-            const imgFallback = document.getElementById('qrFallbackImg');
-            if (qrBox) {
-                new QRCode(qrBox, {
-                    text: <?= json_encode($otpauth) ?>,
-                    width: 160,
-                    height: 160,
-                    colorDark: "#000000",
-                    colorLight: "#ffffff",
-                    correctLevel: QRCode.CorrectLevel.M
-                });
-                qrBox.style.display = 'block';
-                if (imgFallback) imgFallback.style.display = 'none';
-            }
+        if (typeof QRCode !== 'undefined' && qrBox) {
+            qrBox.innerHTML = '';
+            new QRCode(qrBox, {
+                text: otpauthUri,
+                width: 160,
+                height: 160,
+                colorDark: "#000000",
+                colorLight: "#ffffff",
+                correctLevel: QRCode.CorrectLevel.M
+            });
+            qrBox.style.display = 'block';
+            if (imgFallback) imgFallback.style.display = 'none';
         }
     } catch(e) {}
-})();
+}
+
+// Live sync: when user awaits counselor 2FA reset approval, detect grant automatically & show working QR + key immediately
+async function pollTotpApprovalStatus() {
+    if (isResetApprovedPollRunning) return;
+    isResetApprovedPollRunning = true;
+    try {
+        const res = await fetch('../api/check_totp_status.php?_t=' + Date.now(), { cache: 'no-store' });
+        const d = await res.json();
+        if (d.success) {
+            const secretChanged = d.secret && d.secret !== activeTotpSecret;
+            const becameSetupMode = currentTotpEnabledState && !d.totp_enabled && !d.totp_reset_requested;
+            if (becameSetupMode || (!d.totp_enabled && secretChanged)) {
+                currentTotpEnabledState = false;
+                currentTotpResetRequested = false;
+                activeTotpSecret = d.secret;
+                activeTotpAuthUri = d.otpauth;
+                const manualEl = document.getElementById('manualSecretKey');
+                if (manualEl) manualEl.textContent = d.secret_formatted || d.secret;
+                renderQrCode(d.otpauth, d.qr_url);
+
+                const setupWrap = document.getElementById('setupWrapper');
+                const resetWrap = document.getElementById('resetControlsWrapper');
+                const bannerTxt = document.getElementById('setupBannerText');
+                if (resetWrap) resetWrap.style.display = 'none';
+                if (setupWrap) setupWrap.style.display = 'block';
+                if (bannerTxt) bannerTxt.textContent = '2FA Reset Approved! Scan this new QR code or enter the new setup key below.';
+                const err = document.getElementById('errorMsg');
+                if (err) err.style.display = 'none';
+                if (input) {
+                    input.disabled = false;
+                    input.value = '';
+                    input.focus();
+                }
+                const btn = document.getElementById('btnSubmit');
+                if (btn) {
+                    btn.disabled = false;
+                    btn.style.opacity = '1';
+                    btn.innerHTML = 'Verify Code';
+                }
+            }
+        }
+    } catch (e) {}
+    isResetApprovedPollRunning = false;
+}
+
+renderQrCode(activeTotpAuthUri, null);
+setInterval(pollTotpApprovalStatus, 2500);
 
 window.addEventListener('load', () => input.focus());
 </script>

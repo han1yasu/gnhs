@@ -66,7 +66,7 @@ function getDB(bool $forceReconnect = false): PDO {
         } catch(Exception $e) {}
 
         // Run heavy schema/data migrations only once per environment
-        $schemaFlag = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'gnhs_schema_v8_' . md5(__DIR__ . DB_NAME) . '.flag';
+        $schemaFlag = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'gnhs_schema_v9_' . md5(__DIR__ . DB_NAME) . '.flag';
         if (!file_exists($schemaFlag)) {
         // Ensure database timestamps match Philippine Standard Time (PHT, UTC+8)
         try {
@@ -224,6 +224,7 @@ function getDB(bool $forceReconnect = false): PDO {
         } catch(Exception $e){}
         try { $pdo->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_photo VARCHAR(255) DEFAULT NULL"); } catch(Exception $e){}
         try { $pdo->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS advisory_class VARCHAR(60) DEFAULT NULL"); } catch(Exception $e){}
+        try { $pdo->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS birthday DATE DEFAULT NULL"); } catch(Exception $e){}
         try { $pdo->exec("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS ai_summary TEXT DEFAULT NULL"); } catch(Exception $e){}
         try { $pdo->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS is_follow_up TINYINT(1) DEFAULT 0"); } catch(Exception $e){}
         try { $pdo->exec("ALTER TABLE cases ADD COLUMN IF NOT EXISTS follow_up_msg TEXT DEFAULT NULL"); } catch(Exception $e){}
@@ -276,9 +277,20 @@ function checkSessionTimeout(): void {
     if (session_status() === PHP_SESSION_NONE || empty($_SESSION['user'])) {
         return;
     }
-    $timeoutSeconds = 900; // 15 minutes strict inactivity window
+    $script = basename($_SERVER['PHP_SELF'] ?? '');
     $now = time();
     $last = (int)($_SESSION['last_activity'] ?? $now);
+
+    // Allow keep_alive.php to renew the active session even right up to/during tab wake from the 60s prompt
+    if ($script === 'keep_alive.php') {
+        if (($now - $last) < 1800) {
+            $_SESSION['last_activity'] = $now;
+            return;
+        }
+    }
+
+    // Do not destroy session from passive 6s/12s notification polling while user may be responding to 60s prompt
+    $timeoutSeconds = in_array($script, ['get_notifications.php'], true) ? 1800 : 960;
 
     if (($now - $last) >= $timeoutSeconds) {
         $_SESSION = [];
@@ -298,7 +310,6 @@ function checkSessionTimeout(): void {
     }
 
     // Do not let passive background notification polling reset the inactivity timer
-    $script = basename($_SERVER['PHP_SELF'] ?? '');
     if ($script !== 'get_notifications.php') {
         $_SESSION['last_activity'] = $now;
     }
@@ -491,11 +502,42 @@ function containsProfanity(string $text): bool {
 }
 
 /**
+ * Normalizes uploaded/CSV/form text to clean UTF-8, recovering Windows-1252 bytes
+ * or double-encoded mojibake (e.g. "NuÃ±ez" -> "Nuñez") and stripping UTF-8 BOM.
+ */
+function normalizeUtf8String(string $str): string {
+    if ($str === '') return '';
+    // Strip UTF-8 BOM if present
+    $str = preg_replace('/^\xEF\xBB\xBF/', '', $str);
+
+    // If raw bytes are not valid UTF-8 (e.g. ANSI / Windows-1252 CSV from Excel), convert to UTF-8
+    if (!mb_check_encoding($str, 'UTF-8')) {
+        $converted = @mb_convert_encoding($str, 'UTF-8', 'Windows-1252');
+        if ($converted !== false && $converted !== '') {
+            $str = $converted;
+        }
+    }
+
+    // Repair double-encoded UTF-8 sequences (e.g. "NuÃ±ez" -> "Nuñez")
+    if (preg_match('/(?:Ã[\x80-\xBF]|Â[\x80-\xBF]|Ã\x{0091}|Ã±|Ã¡|Ã©|Ã­|Ã³|Ãº)/u', $str)) {
+        $decoded = @mb_convert_encoding($str, 'Windows-1252', 'UTF-8');
+        if ($decoded !== false && $decoded !== '' && mb_check_encoding($decoded, 'UTF-8') && $decoded !== $str) {
+            // Confirm decoded version preserves printable content without introducing replacement chars
+            if (!str_contains($decoded, '?') || str_contains($str, '?')) {
+                $str = $decoded;
+            }
+        }
+    }
+
+    return $str;
+}
+
+/**
  * Validates text entries for concerns and referrals.
  * Enforces:
  * 1. Minimum character length (default 30 characters)
  * 2. Maximum word limit ceiling (default 400 words)
- * 3. Detection and rejection of spam, random letters, gibberish, repeated characters, and meaningless text
+ * 3. Detection and rejection of placeholder/Lorem Ipsum, spam, random letters, gibberish, repeated characters, and meaningless text
  * 4. Allows valid short reports in English and Filipino
  */
 function validateContentQuality(string $text, int $minChars = 30, int $maxWords = 400, int $minWords = 0): array {
@@ -526,6 +568,26 @@ function validateContentQuality(string $text, int $minChars = 30, int $maxWords 
         ];
     }
 
+    // 0a. Reject Lorem Ipsum and boilerplate placeholder text immediately
+    if (preg_match('/\b(lorem\s+ipsum|dolor\s+sit\s+amet|consectetur\s+adipiscing|eiusmod\s+tempor|incididunt\s+ut\s+labore|et\s+dolore\s+magna|quis\s+nostrud\s+exercitation|ullamco\s+laboris|duis\s+aute\s+irure|excepteur\s+sint\s+occaecat|sunt\s+in\s+culpa|the\s+quick\s+brown\s+fox|jumps\s+over\s+the\s+lazy\s+dog)\b/iu', $clean)) {
+        return [
+            'valid'   => false,
+            'message' => 'Placeholder text (such as Lorem Ipsum) is not accepted. Please write a genuine description in your own words.'
+        ];
+    }
+
+    // 0b. Reject excessive symbols / non-alphanumeric noise
+    $nonWsLen = mb_strlen(preg_replace('/\s+/u', '', $clean));
+    if ($nonWsLen >= 10) {
+        $alnumCount = mb_strlen(preg_replace('/[^a-zA-Z0-9\p{L}]/u', '', $clean));
+        if (($alnumCount / $nonWsLen) < 0.55) {
+            return [
+                'valid'   => false,
+                'message' => 'Entry contains excessive symbols or non-text characters. Please write clear sentences.'
+            ];
+        }
+    }
+
     // 1. Single character repeated 5 or more times consecutively (e.g. 'aaaaa', 'zzzzz', '.....')
     if (preg_match('/(.)\1{4,}/u', $clean)) {
         return [
@@ -542,10 +604,43 @@ function validateContentQuality(string $text, int $minChars = 30, int $maxWords 
         ];
     }
 
+    // 2b. Triple identical adjacent words (e.g. 'spam spam spam', 'poop poop poop')
+    if (preg_match('/\b([a-zA-Z0-9]{2,})\s+\1\s+\1\b/iu', $clean)) {
+        return [
+            'valid'   => false,
+            'message' => 'Entry contains repeatedly pasted spam words. Please provide a genuine, meaningful description.'
+        ];
+    }
+
+    // 2c. Spam / placeholder / juvenile filler tokens ratio
+    $spamLexicon = [
+        'lorem', 'ipsum', 'dolor', 'amet', 'consectetur', 'adipiscing', 'elit', 'eiusmod', 'tempor',
+        'incididunt', 'labore', 'dolore', 'magna', 'aliqua', 'enim', 'minim', 'veniam', 'quis',
+        'nostrud', 'exercitation', 'ullamco', 'laboris', 'nisi', 'aliquip', 'commodo', 'consequat',
+        'irure', 'reprehenderit', 'voluptate', 'velit', 'esse', 'cillum', 'fugiat', 'nulla',
+        'pariatur', 'excepteur', 'occaecat', 'cupidatat', 'proident', 'culpa', 'deserunt', 'mollit',
+        'poop', 'poops', 'poopoo', 'peepee', 'fart', 'farts', 'crap', 'blah', 'blabla', 'bleh',
+        'spam', 'spams', 'spamming', 'asdf', 'qwer', 'zxcv', 'hjkl', 'foo', 'bar', 'baz', 'qux',
+        'placeholder', 'dummy', 'skibidi', 'gyatt'
+    ];
+    $junkHits = 0;
+    foreach ($words as $w) {
+        $tok = strtolower(preg_replace('/[^a-zA-Z]/', '', $w));
+        if ($tok !== '' && in_array($tok, $spamLexicon, true)) {
+            $junkHits++;
+        }
+    }
+    if ($junkHits >= 3 || ($wordCount > 0 && ($junkHits / $wordCount) >= 0.30 && $junkHits >= 2) || ($wordCount <= 4 && $junkHits >= 1)) {
+        return [
+            'valid'   => false,
+            'message' => 'Entry contains placeholder, nonsense, or spam wording. Please submit a genuine and respectful description.'
+        ];
+    }
+
     // 3. Vowel-to-consonant ratio check for sufficiently long letter sequences
     $lettersOnly = preg_replace('/[^a-zA-Z]/', '', $clean);
     $letterLen = strlen($lettersOnly);
-    if ($letterLen >= 20) {
+    if ($letterLen >= 16) {
         $vowelsCount = preg_match_all('/[aeiouAEIOU]/', $lettersOnly);
         $vowelRatio = $vowelsCount / $letterLen;
         if ($vowelRatio < 0.15) {
@@ -566,7 +661,7 @@ function validateContentQuality(string $text, int $minChars = 30, int $maxWords 
     if ($wordCount >= 6) {
         $lowerWords = array_map('mb_strtolower', $words);
         $uniqueWords = array_unique($lowerWords);
-        if (count($uniqueWords) / $wordCount < 0.35) {
+        if (count($uniqueWords) / $wordCount < 0.40) {
             return [
                 'valid'   => false,
                 'message' => 'Entry contains excessively repeated words. Please provide a complete and meaningful report.'

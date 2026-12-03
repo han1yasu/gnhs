@@ -1136,6 +1136,14 @@ function openNotifOverview(index) {
     detailsCard.classList.add('hidden');
   }
 
+  const caseNumMatch = ((n.title || '') + ' ' + (n.message || '')).match(/\b(C-\d+)\b/i);
+  const refNumMatch  = ((n.title || '') + ' ' + (n.message || '')).match(/\b(R-\d+)\b/i);
+  if (isAdminSide && actionUrl.endsWith('admin-cases.php') && caseNumMatch) {
+    actionUrl += '?open_case_num=' + encodeURIComponent(caseNumMatch[1].toUpperCase());
+  } else if (isAdminSide && actionUrl.endsWith('admin-referrals.php') && refNumMatch) {
+    actionUrl += '?open_ref_num=' + encodeURIComponent(refNumMatch[1].toUpperCase());
+  }
+
   const actionBtn = document.getElementById('notifModalActionBtn');
   actionBtn.href = actionUrl;
   actionBtn.innerHTML = `<span>${actionLabel}</span> <i class="fas ${actionIcon}"></i>`;
@@ -1556,11 +1564,20 @@ window.reviewUrgentRightPopup = async function(notifId) {
     await fetch(getNotifApiUrl('?mark_id=' + encodeURIComponent(notifId)));
   } catch (e) {}
   const txt = (n.title || '') + ' ' + (n.message || '');
-  const isRef = String(n.type || '') === 'referral' || /\bR-\d{3,}\b/i.test(txt);
+  const refMatch  = txt.match(/\b(R-\d+)\b/i);
+  const caseMatch = txt.match(/\b(C-\d+)\b/i);
+  const isRef = String(n.type || '') === 'referral' || !!refMatch;
   const base = window.location.pathname.includes('/gnhs-guidance/gnhs-guidance/')
     ? '/gnhs-guidance/gnhs-guidance/pages/'
     : '/gnhs-guidance/pages/';
-  window.location.href = base + (isRef ? 'admin-referrals.php' : 'admin-cases.php');
+
+  if (isRef) {
+    const q = refMatch ? ('?open_ref_num=' + encodeURIComponent(refMatch[1].toUpperCase())) : '';
+    window.location.href = base + 'admin-referrals.php' + q;
+  } else {
+    const q = caseMatch ? ('?open_case_num=' + encodeURIComponent(caseMatch[1].toUpperCase())) : '';
+    window.location.href = base + 'admin-cases.php' + q;
+  }
 };
 
 function restorePendingUrgentPopups() {
@@ -2792,7 +2809,7 @@ window.submitExternalReferral = async function() {
     </div>
     <h3 style="margin:0 0 8px;font-size:19px;font-weight:800;color:var(--text)">Session Expiring Soon</h3>
     <p style="font-size:13.5px;color:var(--text-2);line-height:1.55;margin-bottom:14px">
-      For student data privacy (Data Privacy Act of 2012), you have been inactive for 14 minutes. You will be automatically signed out in:
+      You have been inactive for 14 minutes. You will be automatically signed out in:
     </p>
     <div style="font-size:32px;font-weight:900;color:var(--maroon);margin-bottom:18px" id="sessionCountdownText">60s</div>
     <div style="display:flex;gap:10px;justify-content:center">
@@ -2806,13 +2823,16 @@ window.submitExternalReferral = async function() {
 
 <script>
 (function() {
-  const WARN_AFTER_MS   = 14 * 60 * 1000; // 14 minutes
-  const LOGOUT_COUNTSEC = 60;             // 60 second countdown -> 15 min total
-  let warnTimer = null;
-  let countdownInterval = null;
-  let remainingSec = LOGOUT_COUNTSEC;
+  const WARN_AFTER_MS    = 14 * 60 * 1000; // Alert only after 14 mins inactivity (almost 15 mins)
+  const LOGOUT_AFTER_MS  = 15 * 60 * 1000; // Auto-logout at 15 mins inactivity
+  const STORAGE_KEY      = 'gnhs_last_active_ts_' + <?= json_encode((int)($user['id'] ?? 0)) ?>;
+  let tickerInterval = null;
   let isWarnOpen = false;
-  let lastActivityPing = Date.now();
+  let isLoggingOut = false;
+
+  // Fresh page navigation proves active session; sync baseline wall-clock time
+  let lastActiveAt = Date.now();
+  try { localStorage.setItem(STORAGE_KEY, String(lastActiveAt)); } catch (e) {}
 
   function getTimeoutBase() {
     const isDouble = window.location.pathname.includes('/gnhs-guidance/gnhs-guidance/');
@@ -2820,64 +2840,110 @@ window.submitExternalReferral = async function() {
     return isDouble ? '/gnhs-guidance/gnhs-guidance' : (isSingle ? '/gnhs-guidance' : '');
   }
 
-  function resetIdleTimers() {
-    if (isWarnOpen) return;
-    clearTimeout(warnTimer);
-    warnTimer = setTimeout(showTimeoutWarning, WARN_AFTER_MS);
+  function recordUserActivity() {
+    if (isWarnOpen || isLoggingOut) return;
+    lastActiveAt = Date.now();
+    try { localStorage.setItem(STORAGE_KEY, String(lastActiveAt)); } catch (e) {}
   }
 
-  function showTimeoutWarning() {
+  function checkWallClockTimeout() {
+    if (isLoggingOut) return;
+    try {
+      const stored = Number(localStorage.getItem(STORAGE_KEY) || 0);
+      if (stored > lastActiveAt) lastActiveAt = stored;
+    } catch (e) {}
+
+    const elapsedMs = Date.now() - lastActiveAt;
+    if (elapsedMs >= LOGOUT_AFTER_MS) {
+      if (isWarnOpen) {
+        isLoggingOut = true;
+        clearInterval(tickerInterval);
+        window.location.href = getTimeoutBase() + '/api/logout.php?reason=timeout';
+        return;
+      }
+      // Tab just woke past 15 mins without warning shown yet: still show prompt briefly with 10s grace or log out cleanly
+      showTimeoutWarning(Math.max(5, Math.ceil((LOGOUT_AFTER_MS + 10000 - elapsedMs) / 1000)));
+      if (elapsedMs >= LOGOUT_AFTER_MS + 10000) {
+        isLoggingOut = true;
+        clearInterval(tickerInterval);
+        window.location.href = getTimeoutBase() + '/api/logout.php?reason=timeout';
+      }
+      return;
+    }
+
+    if (elapsedMs >= WARN_AFTER_MS) {
+      const remainingSec = Math.max(0, Math.ceil((LOGOUT_AFTER_MS - elapsedMs) / 1000));
+      if (!isWarnOpen) {
+        showTimeoutWarning(remainingSec);
+      } else {
+        const txt = document.getElementById('sessionCountdownText');
+        if (txt) txt.textContent = remainingSec + 's';
+      }
+    } else if (isWarnOpen) {
+      // Another tab extended the session
+      closeTimeoutWarningUi();
+    }
+  }
+
+  function showTimeoutWarning(initialSec) {
     isWarnOpen = true;
-    remainingSec = LOGOUT_COUNTSEC;
     const modal = document.getElementById('sessionTimeoutModal');
     const txt   = document.getElementById('sessionCountdownText');
-    if (txt) txt.textContent = remainingSec + 's';
+    if (txt) txt.textContent = Math.max(0, initialSec) + 's';
     if (modal) {
       if (modal.parentElement !== document.body) document.body.appendChild(modal);
       modal.classList.remove('hidden');
       modal.style.display = 'flex';
     }
-    clearInterval(countdownInterval);
-    countdownInterval = setInterval(() => {
-      remainingSec--;
-      if (txt) txt.textContent = Math.max(0, remainingSec) + 's';
-      if (remainingSec <= 0) {
-        clearInterval(countdownInterval);
-        window.location.href = getTimeoutBase() + '/api/logout.php?reason=timeout';
-      }
-    }, 1000);
   }
 
-  window.keepSessionAlive = async function() {
-    const btn = document.getElementById('btnKeepSessionAlive');
-    if (btn) btn.disabled = true;
-    try {
-      await fetch(getTimeoutBase() + '/api/keep_alive.php', { method: 'POST' });
-    } catch (e) {}
-    clearInterval(countdownInterval);
+  function closeTimeoutWarningUi() {
     isWarnOpen = false;
     const modal = document.getElementById('sessionTimeoutModal');
     if (modal) {
       modal.classList.add('hidden');
       modal.style.display = 'none';
     }
+  }
+
+  window.keepSessionAlive = async function() {
+    const btn = document.getElementById('btnKeepSessionAlive');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(getTimeoutBase() + '/api/keep_alive.php', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 || data.timeout) {
+        window.location.href = getTimeoutBase() + '/index.html?reason=timeout';
+        return;
+      }
+    } catch (e) {}
+    lastActiveAt = Date.now();
+    try { localStorage.setItem(STORAGE_KEY, String(lastActiveAt)); } catch (e) {}
+    closeTimeoutWarningUi();
     if (btn) btn.disabled = false;
-    resetIdleTimers();
     if (typeof showToast === 'function') showToast('Session extended cleanly.', 'success');
   };
 
+  let lastThrottle = 0;
   ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'].forEach(evt => {
     document.addEventListener(evt, () => {
       if (isWarnOpen) return;
       const now = Date.now();
-      if (now - lastActivityPing > 15000) {
-        lastActivityPing = now;
-        resetIdleTimers();
+      if (now - lastThrottle > 5000) {
+        lastThrottle = now;
+        recordUserActivity();
       }
     }, { passive: true });
   });
 
-  document.addEventListener('DOMContentLoaded', resetIdleTimers);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) checkWallClockTimeout();
+  });
+
+  document.addEventListener('DOMContentLoaded', () => {
+    clearInterval(tickerInterval);
+    tickerInterval = setInterval(checkWallClockTimeout, 1000);
+  });
 })();
 </script>
 
@@ -3077,20 +3143,20 @@ window.openPrintableGuidancePdfReport = function(doc) {
     <div class="printable-sig-grid">
       <div class="printable-sig-box">
         <div style="font-size:10px;font-weight:800;text-transform:uppercase;color:#6b7280;margin-bottom:4px">Initiated / Submitted By</div>
-        <div class="printable-sig-line"></div>
+        ${/confidential|anonymous/i.test(sig1Name) ? `<div style="height:36px;display:flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:700;color:#6b7280;font-style:italic">[Identity Masked — Anonymous Report]</div>` : `<div class="printable-sig-line"></div>`}
         <div style="font-size:12.5px;font-weight:800;color:#111827">${esc(sig1Name)}</div>
         <div style="font-size:10.5px;color:#4b5563">${esc(sig1Role)}</div>
         <div style="font-size:10px;color:#6b7280;margin-top:2px">Date: ${esc(sig1Date)}</div>
       </div>
       <div class="printable-sig-box">
-        <div style="font-size:10px;font-weight:800;text-transform:uppercase;color:#6b7280;margin-bottom:4px">Processed / Actioned By</div>
+        <div style="font-size:10px;font-weight:800;text-transform:uppercase;color:#6b7280;margin-bottom:4px">Processed / Actioned By (Digital Audit Proof)</div>
         <div class="printable-sig-line"></div>
         <div style="font-size:12.5px;font-weight:800;color:#111827">${esc(sig2Name)}</div>
         <div style="font-size:10.5px;color:#4b5563">${esc(sig2Role)}</div>
         <div style="font-size:10px;color:#6b7280;margin-top:2px">Date: ${esc(sig2Date)}</div>
       </div>
       <div class="printable-sig-box">
-        <div style="font-size:10px;font-weight:800;text-transform:uppercase;color:#6b7280;margin-bottom:4px">Noted / Verified By</div>
+        <div style="font-size:10px;font-weight:800;text-transform:uppercase;color:#6b7280;margin-bottom:4px">Noted / Verified By (Wet / Official Signature)</div>
         <div class="printable-sig-line"></div>
         <div style="font-size:12.5px;font-weight:800;color:#111827">${esc(sig3Name)}</div>
         <div style="font-size:10.5px;color:#4b5563">${esc(sig3Role)}</div>

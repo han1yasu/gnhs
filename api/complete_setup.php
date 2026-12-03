@@ -34,18 +34,38 @@ try {
     $userId = $_SESSION['user']['id'];
     
     if ($role === 'student') {
-        $age = (int)($raw['age'] ?? 0);
+        $birthdayRaw = trim($raw['birthday'] ?? '');
         $gradeSection = trim($raw['grade_section'] ?? '');
-        
-        if (!$age || !$gradeSection) {
-            jsonOut(['success'=>false,'message'=>'Age and Grade & Section are required.']);
+        $age = 0;
+
+        if ($birthdayRaw !== '') {
+            $bdayDt = DateTime::createFromFormat('Y-m-d', $birthdayRaw);
+            $errs = DateTime::getLastErrors();
+            if (!$bdayDt || ($errs && ($errs['warning_count'] > 0 || $errs['error_count'] > 0))) {
+                jsonOut(['success'=>false,'message'=>'Please enter a valid birthday (YYYY-MM-DD).']);
+            }
+            $todayDt = new DateTime('today');
+            if ($bdayDt > $todayDt) {
+                jsonOut(['success'=>false,'message'=>'Birthday cannot be in the future.']);
+            }
+            $age = (int)$bdayDt->diff($todayDt)->y;
+            if ($age < 10 || $age > 100) {
+                jsonOut(['success'=>false,'message'=>'Student age computed from birthday must be between 10 and 100 years old.']);
+            }
+        } else {
+            $age = (int)($raw['age'] ?? 0);
         }
-        
-        $stmt = $db->prepare("UPDATE users SET first_name=?, middle_name=?, last_name=?, age=?, grade_section=?, 
+
+        if (!$age || !$gradeSection) {
+            jsonOut(['success'=>false,'message'=>'Birthday and Grade & Section are required.']);
+        }
+
+        $stmt = $db->prepare("UPDATE users SET first_name=?, middle_name=?, last_name=?, birthday=?, age=?, grade_section=?, 
             is_setup_complete=1 
             WHERE id=?");
-        $stmt->execute([$firstName, $middleName, $lastName, $age, $gradeSection, $userId]);
-        
+        $stmt->execute([$firstName, $middleName, $lastName, ($birthdayRaw !== '' ? $birthdayRaw : null), $age, $gradeSection, $userId]);
+
+        $_SESSION['user']['birthday'] = ($birthdayRaw !== '' ? $birthdayRaw : null);
         $_SESSION['user']['age'] = $age;
         $_SESSION['user']['grade_section'] = $gradeSection;
     } else if ($role === 'teacher') {

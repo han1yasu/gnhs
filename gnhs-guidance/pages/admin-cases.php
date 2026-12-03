@@ -37,37 +37,44 @@ if ($search) {
     $sq = addslashes($search);
     $sqUnderscore = addslashes(str_replace(' ', '_', $search));
 
-    // Detect if search term matches any known concern type or badge keyword
-    $isTypeSearch = false;
-    $concernTypes = ['bullying', 'bully', 'academic', 'stress', 'academic_stress', 'emotional', 'family', 'peer', 'peer_conflict', 'behavioral', 'behavior', 'other'];
-    foreach ($concernTypes as $ct) {
-        if (stripos($sq, $ct) !== false || stripos($ct, $sq) !== false) {
-            $isTypeSearch = true;
-            break;
+    if (preg_match('/^#?(?:c-)?(\d+)$/i', $search, $cm)) {
+        $numOnly = ltrim($cm[1], '0');
+        $numOnly = $numOnly === '' ? '0' : $numOnly;
+        $padded4 = str_pad($numOnly, 4, '0', STR_PAD_LEFT);
+        $where .= " AND (LOWER(c.case_number) = LOWER('C-" . addslashes($padded4) . "') OR LOWER(c.case_number) = LOWER('" . addslashes($sq) . "') OR CAST(REPLACE(UPPER(c.case_number), 'C-', '') AS UNSIGNED) = " . (int)$numOnly . ")";
+    } else {
+        // Detect if search term matches any known concern type or badge keyword
+        $isTypeSearch = false;
+        $concernTypes = ['bullying', 'bully', 'academic', 'stress', 'academic_stress', 'emotional', 'family', 'peer', 'peer_conflict', 'behavioral', 'behavior', 'other'];
+        foreach ($concernTypes as $ct) {
+            if (stripos($sq, $ct) !== false || stripos($ct, $sq) !== false) {
+                $isTypeSearch = true;
+                break;
+            }
         }
-    }
 
-    $where .= " AND (
-        LOWER(c.case_number) LIKE LOWER('%$sq%')
-        OR LOWER(c.concern_type) LIKE LOWER('%$sq%')
-        OR LOWER(c.concern_type) LIKE LOWER('%$sqUnderscore%')
-        OR LOWER(REPLACE(c.concern_type, '_', ' ')) LIKE LOWER('%$sq%')
-        OR (COALESCE(c.is_anonymous, 0) = 0 AND (
-            LOWER(s.first_name) LIKE LOWER('%$sq%')
-            OR LOWER(s.last_name) LIKE LOWER('%$sq%')
-            OR LOWER(CONCAT(s.first_name,' ',s.last_name)) LIKE LOWER('%$sq%')
-            OR LOWER(s.grade_section) LIKE LOWER('%$sq%')
-        ))
-        OR LOWER(COALESCE(c.reported_student_name, '')) LIKE LOWER('%$sq%')
-        OR LOWER(COALESCE(c.reported_student_grade, '')) LIKE LOWER('%$sq%')
-        OR LOWER(c.status) LIKE LOWER('%$sq%')
-        OR LOWER(c.priority) LIKE LOWER('%$sq%')
-        OR (c.is_anonymous=1 AND LOWER('anonymous') LIKE LOWER('%$sq%'))
-        OR (c.is_peer_report=1 AND LOWER('peer') LIKE LOWER('%$sq%'))
-        OR (c.witnesses IS NOT NULL AND c.witnesses != '' AND LOWER('witness') LIKE LOWER('%$sq%'))
-        OR (c.evidence_files IS NOT NULL AND c.evidence_files != '' AND c.evidence_files != '[]' AND LOWER('media') LIKE LOWER('%$sq%'))
-        " . (!$isTypeSearch ? "OR LOWER(c.subject) LIKE LOWER('%$sq%')" : "") . "
-    )";
+        $where .= " AND (
+            LOWER(c.case_number) LIKE LOWER('%$sq%')
+            OR LOWER(c.concern_type) LIKE LOWER('%$sq%')
+            OR LOWER(c.concern_type) LIKE LOWER('%$sqUnderscore%')
+            OR LOWER(REPLACE(c.concern_type, '_', ' ')) LIKE LOWER('%$sq%')
+            OR (COALESCE(c.is_anonymous, 0) = 0 AND (
+                LOWER(s.first_name) LIKE LOWER('%$sq%')
+                OR LOWER(s.last_name) LIKE LOWER('%$sq%')
+                OR LOWER(CONCAT(s.first_name,' ',s.last_name)) LIKE LOWER('%$sq%')
+                OR LOWER(s.grade_section) LIKE LOWER('%$sq%')
+            ))
+            OR LOWER(COALESCE(c.reported_student_name, '')) LIKE LOWER('%$sq%')
+            OR LOWER(COALESCE(c.reported_student_grade, '')) LIKE LOWER('%$sq%')
+            OR LOWER(c.status) LIKE LOWER('%$sq%')
+            OR LOWER(c.priority) LIKE LOWER('%$sq%')
+            OR (c.is_anonymous=1 AND LOWER('anonymous') LIKE LOWER('%$sq%'))
+            OR (c.is_peer_report=1 AND LOWER('peer') LIKE LOWER('%$sq%'))
+            OR (c.witnesses IS NOT NULL AND c.witnesses != '' AND LOWER('witness') LIKE LOWER('%$sq%'))
+            OR (c.evidence_files IS NOT NULL AND c.evidence_files != '' AND c.evidence_files != '[]' AND LOWER('media') LIKE LOWER('%$sq%'))
+            " . (!$isTypeSearch ? "OR LOWER(c.subject) LIKE LOWER('%$sq%')" : "") . "
+        )";
+    }
 }
 
 $cases = $db->query("SELECT c.*,
@@ -192,8 +199,9 @@ foreach ($cases as $c) {
     $isHighlighted = ($highlightCase && $c['case_number'] === $highlightCase);
     $rowClass = 'case-row' . ($isHighlighted ? ' case-row-highlighted' : '');
     $rowStyle = $isHighlighted ? "style='background:rgba(126,34,206,0.07);border-left:4px solid #7e22ce'" : "";
+    $caseNumAttr = htmlspecialchars(strtolower($c['case_number']), ENT_QUOTES);
 
-    $rows .= "<tr class='$rowClass' data-search=\"$searchData\" $rowStyle>
+    $rows .= "<tr class='$rowClass' data-case-id='{$c['id']}' data-case-num='$caseNumAttr' data-search=\"$searchData\" $rowStyle>
         <td class='cell-case-num'><span class='case-num-text'>{$c['case_number']}</span></td>
         <td class='cell-student'>$studentDisplay</td>
         <td class='cell-grade'>$gradeDisplay</td>
@@ -248,7 +256,7 @@ $pageHeaderSub   = $showDeleted
     : 'Review, manage, and filter guidance cases';
 $deletedToggleBtn = $showDeleted
     ? "<a href=\"admin-cases.php\" class=\"cph-action-btn\"><i class=\"fas fa-arrow-left\"></i> Back to Active Cases</a>"
-    : "<a href=\"admin-cases.php?show_deleted=1\" class=\"btn-sm-outline\" style=\"text-decoration:none;display:inline-flex;align-items:center;gap:6px\"><i class=\"fas fa-box-archive\"></i> Deleted History ($softDeletedCount)</a>";
+    : "<a href=\"admin-cases.php?show_deleted=1\" class=\"btn-deleted-history\" title=\"View soft-deleted case legal archive\"><i class=\"fas fa-box-archive\"></i> Deleted History ($softDeletedCount)</a>";
 
 $content = <<<HTML
 $reopenedBannerHtml
@@ -481,7 +489,20 @@ function filterCasesLive(query) {
 
   rows.forEach(r => {
     const searchData = r.getAttribute('data-search') || '';
-    const matchesAll = tokens.every(tok => searchData.includes(tok));
+    const caseNumVal = (r.getAttribute('data-case-num') || '').toLowerCase();
+    const caseDigits = caseNumVal.replace(/[^0-9]/g, '');
+    const matchesAll = tokens.every(tok => {
+      const m = tok.match(/^#?(?:c-)?(\\d+)$/i);
+      if (m) {
+        const wantDigits = m[1];
+        const wantNum = parseInt(wantDigits, 10);
+        const haveNum = caseDigits ? parseInt(caseDigits, 10) : NaN;
+        if (!Number.isNaN(wantNum) && !Number.isNaN(haveNum) && wantNum === haveNum) return true;
+        if (wantDigits.length >= 2 && caseDigits.includes(wantDigits)) return true;
+        return caseNumVal === tok.toLowerCase();
+      }
+      return searchData.includes(tok);
+    });
     if (matchesAll) {
       r.style.display = '';
       visibleCount++;
@@ -621,6 +642,30 @@ document.addEventListener('DOMContentLoaded', function() {
   } else {
     populateSections('', '');
   }
+
+  // Auto-open target case modal when arriving from Notification Overview (?open_case_num=C-XXXX or ?open_case=ID)
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const openCaseId = parseInt(params.get('open_case') || '0', 10);
+    const openCaseNum = (params.get('open_case_num') || '').trim().toLowerCase();
+    if (openCaseId > 0 && typeof openCaseReview === 'function') {
+      setTimeout(() => openCaseReview(openCaseId), 120);
+    } else if (openCaseNum) {
+      const wantDigits = openCaseNum.replace(/[^0-9]/g, '');
+      const matchRow = Array.from(document.querySelectorAll('.data-table tbody tr.case-row')).find(row => {
+        const cn = (row.getAttribute('data-case-num') || '').toLowerCase();
+        if (cn === openCaseNum) return true;
+        const rDigits = cn.replace(/[^0-9]/g, '');
+        return wantDigits && rDigits && parseInt(wantDigits, 10) === parseInt(rDigits, 10);
+      });
+      if (matchRow) {
+        const cid = parseInt(matchRow.getAttribute('data-case-id') || '0', 10);
+        if (cid > 0 && typeof openCaseReview === 'function') {
+          setTimeout(() => openCaseReview(cid), 120);
+        }
+      }
+    }
+  } catch (e) {}
 });
 </script>
 HTML;

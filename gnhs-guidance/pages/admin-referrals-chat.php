@@ -877,7 +877,7 @@ function renderInboxItems(items) {
         </div>
         <div class="msg-item-body">
           <div class="msg-item-top">
-            <span class="msg-item-name">${escapeHtml(teacherName)}</span>
+            <span class="msg-item-name">${escapeHtml(teacherName)} <small style="font-weight:600;opacity:0.75">(Teacher)</small></span>
             <span class="msg-item-time">${timeLabel}</span>
           </div>
           <div class="msg-item-preview ${hasUnread ? 'unread' : ''}">
@@ -886,7 +886,7 @@ function renderInboxItems(items) {
           <div class="msg-item-badges">
             <span class="msg-pill ${urgClass}">${urg} urgency</span>
             <span class="msg-pill msg-pill-status">${refNum}</span>
-            <span class="msg-pill msg-pill-status">${escapeHtml(c.student_name || typeLabel)}</span>
+            <span class="msg-pill msg-pill-status" title="Referred Student">Re: ${escapeHtml(c.student_name || typeLabel)}</span>
             ${hasUnread ? `<span class="msg-unread-count-badge">${c.unread_count}</span>` : ''}
           </div>
         </div>
@@ -981,8 +981,8 @@ function renderChatHeader(ri) {
   const subEl = document.getElementById('msgHeaderSub');
   const avatarEl = document.getElementById('msgHeaderAvatar');
 
-  const titleText = ri.teacher_name || 'Referring Teacher';
-  const studentText = ri.student_name ? ` • Re: ${ri.student_name}` : '';
+  const titleText = ri.teacher_name ? `${ri.teacher_name} (Referring Teacher)` : 'Referring Teacher';
+  const studentText = ri.student_name ? ` • Referred Student: ${ri.student_name}` : '';
   const refNum = ri.ref_number ? `#${ri.ref_number}` : `#${ri.id}`;
 
   if (titleEl) titleEl.innerText = titleText;

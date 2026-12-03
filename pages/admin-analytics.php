@@ -91,11 +91,14 @@ $byGrade = $db->query("SELECT
     WHERE s.grade_section IS NOT NULL
     GROUP BY grade_level ORDER BY grade_level ASC")->fetchAll();
 
-// Cases by AGE
-$byAge = $db->query("SELECT s.age, COUNT(c.id) as cnt
+// Cases by AGE (auto-computed dynamically from birthday, with fallback to stored legacy age)
+$byAge = $db->query("SELECT COALESCE(
+        CASE WHEN s.birthday IS NOT NULL THEN TIMESTAMPDIFF(YEAR, s.birthday, CURDATE()) ELSE NULL END,
+        s.age
+    ) AS age, COUNT(c.id) AS cnt
     FROM cases c JOIN users s ON c.student_id=s.id
-    WHERE s.age IS NOT NULL
-    GROUP BY s.age ORDER BY s.age ASC")->fetchAll();
+    WHERE c.deleted_at IS NULL AND (s.birthday IS NOT NULL OR s.age IS NOT NULL)
+    GROUP BY age HAVING age IS NOT NULL ORDER BY age ASC")->fetchAll();
 
 // Cases by concern type PER GRADE
 $byTypePerGrade = $db->query("SELECT

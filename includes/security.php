@@ -209,25 +209,26 @@ function getCounselorWorkloadList(PDO $db): array {
         LEFT JOIN cases c ON c.assigned_to = u.id
         WHERE u.role IN ('admin', 'super_admin') AND COALESCE(u.is_active, 1) = 1
         GROUP BY u.id
-        ORDER BY FIELD(u.role, 'admin', 'super_admin'), active_cases ASC, resolved_cases ASC, u.first_name ASC
+        ORDER BY active_cases ASC, FIELD(u.role, 'admin', 'super_admin'), resolved_cases ASC, u.first_name ASC
     ")->fetchAll(PDO::FETCH_ASSOC);
 
     if (empty($rows)) {
         return [];
     }
 
-    // Prefer Guidance Counselors ('admin') first when picking the lowest-workload suggestion
-    $candidates = array_filter($rows, fn($r) => $r['role'] === 'admin');
-    if (empty($candidates)) {
-        $candidates = $rows;
-    }
-    usort($candidates, function ($a, $b) {
-        if ((int)$a['active_cases'] !== (int)$b['active_cases']) {
-            return (int)$a['active_cases'] <=> (int)$b['active_cases'];
+    // Prioritize counselors/coordinators with 0 active cases (fewest active_cases FIRST),
+    // breaking ties by Guidance Counselor role ('admin') first, then resolved_cases ASC, then full_name.
+    usort($rows, function ($a, $b) {
+        $actDiff = (int)$a['active_cases'] <=> (int)$b['active_cases'];
+        if ($actDiff !== 0) return $actDiff;
+        if ($a['role'] !== $b['role']) {
+            return $a['role'] === 'admin' ? -1 : 1;
         }
-        return (int)$a['id'] <=> (int)$b['id'];
+        $resDiff = (int)$a['resolved_cases'] <=> (int)$b['resolved_cases'];
+        if ($resDiff !== 0) return $resDiff;
+        return strcmp(trim($a['first_name'] . ' ' . $a['last_name']), trim($b['first_name'] . ' ' . $b['last_name']));
     });
-    $bestId = (int)$candidates[0]['id'];
+    $bestId = (int)$rows[0]['id'];
 
     foreach ($rows as &$r) {
         $active = (int)$r['active_cases'];
@@ -239,17 +240,6 @@ function getCounselorWorkloadList(PDO $db): array {
         $r['load_status'] = $active >= 10 ? 'Heavy' : ($active >= 5 ? 'Moderate' : 'Optimal');
     }
     unset($r);
-
-    // Put suggested counselor first, then Guidance Counselors by active_cases ASC, then Top Admins
-    usort($rows, function ($a, $b) {
-        if ($a['role'] !== $b['role']) {
-            return $a['role'] === 'admin' ? -1 : 1;
-        }
-        if ($a['active_cases'] !== $b['active_cases']) {
-            return $a['active_cases'] <=> $b['active_cases'];
-        }
-        return strcmp($a['full_name'], $b['full_name']);
-    });
 
     return $rows;
 }

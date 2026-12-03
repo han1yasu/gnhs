@@ -35,12 +35,11 @@ try {
         jsonOut(['success'=>false, 'message'=>'2FA is not properly configured for this account.']);
     }
 
-    $secret = $user['totp_secret'];
+    $secret = trim((string)$user['totp_secret']);
 
-    // Strictly verify the TOTP code with $discrepancy = 1 to allow +/- 30 seconds for clock drift
-    if (PureOTP::verifyCode($secret, $code, 1)) {
-        // Code is correct, promote pending_user to full user session
-        
+    // Allow +/- 60s clock drift window (2 time steps) so freshly scanned QR/manual authenticator codes validate reliably
+    if (PureOTP::verifyCode($secret, $code, 2)) {
+        $_SESSION['totp_failed_attempts'] = 0;
         if (empty($user['totp_enabled'])) {
             $db->prepare("UPDATE users SET totp_enabled = 1, totp_reset_requested = 0 WHERE id = ?")->execute([$userId]);
             $_SESSION['pending_user']['totp_enabled'] = 1;
@@ -71,12 +70,26 @@ try {
         
         jsonOut(['success'=>true, 'redirect'=>$redirectUrl]);
     } else {
-        // Check if the user entered an expired code that was active in the previous 30s cycle
-        $wasPreviousCode = hash_equals(PureOTP::getCode($secret, time() - 30), $code);
-        if ($wasPreviousCode) {
-            jsonOut(['success' => false, 'message' => 'That code has expired! Verification is strictly timed to the active circle timer. Please enter the new code currently showing in your authenticator app.']);
+        // Security: Limit 2FA token entry to maximum 3 incorrect attempts
+        $attempts = (int)($_SESSION['totp_failed_attempts'] ?? 0) + 1;
+        $_SESSION['totp_failed_attempts'] = $attempts;
+        $maxAttempts = 3;
+        if ($attempts >= $maxAttempts) {
+            unset($_SESSION['pending_user'], $_SESSION['totp_failed_attempts']);
+            logAuditEvent($db, ['id' => (int)$userId, 'role' => 'user'], '2FA_MAX_ATTEMPTS_LOCKOUT', 'user', (int)$userId, '', 'Exceeded 3 incorrect 2FA token verification attempts.');
+            jsonOut([
+                'success' => false,
+                'locked' => true,
+                'attempts_remaining' => 0,
+                'message' => 'Maximum 3 verification attempts reached. For your security, please return to the login page and sign in again.'
+            ]);
         }
-        jsonOut(['success'=>false, 'message'=>'Incorrect verification code. Please check your authenticator app and try again.']);
+        $remaining = $maxAttempts - $attempts;
+        jsonOut([
+            'success' => false,
+            'attempts_remaining' => $remaining,
+            'message' => "Incorrect verification code. {$remaining} attempt" . ($remaining > 1 ? 's' : '') . " remaining."
+        ]);
     }
 
 } catch (Exception $e) {

@@ -4996,10 +4996,78 @@ html.theme-transitioning *::after {
 [data-theme="dark"] input[type="text"],
 [data-theme="dark"] input[type="password"],
 [data-theme="dark"] input[type="email"],
+[data-theme="dark"] input[type="date"],
+[data-theme="dark"] input[type="time"],
 [data-theme="dark"] input[type="datetime-local"] {
   background: var(--bg);
   color: var(--text);
   border-color: var(--border);
+}
+
+[data-theme="dark"] input[type="date"],
+[data-theme="dark"] input[type="time"],
+[data-theme="dark"] input[type="datetime-local"] {
+  color-scheme: dark;
+}
+
+[data-theme="dark"] input::-webkit-calendar-picker-indicator {
+  filter: invert(1) brightness(1.35) !important;
+  opacity: 0.92 !important;
+  cursor: pointer;
+}
+
+[data-theme="dark"] .ai-box {
+  background: rgba(59, 130, 246, 0.14) !important;
+  border-color: rgba(96, 165, 250, 0.35) !important;
+}
+
+[data-theme="dark"] .ai-box-label {
+  color: #93c5fd !important;
+}
+
+[data-theme="dark"] .ai-box-text {
+  color: #e2e8f0 !important;
+}
+
+[data-theme="dark"] .filter-search-box-wrap input.filter-search-input-field,
+[data-theme="dark"] .input-wrap input.filter-search-input-field,
+[data-theme="dark"] .filter-search-input-field {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: var(--text) !important;
+}
+
+.btn-deleted-history {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #fff1f2;
+  color: #b91c1c;
+  border: 1.5px solid #fecaca;
+  padding: 8px 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  transition: all .2s ease;
+}
+
+.btn-deleted-history:hover {
+  background: #fee2e2;
+  border-color: #f87171;
+  color: #991b1b;
+}
+
+[data-theme="dark"] .btn-deleted-history {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.4);
+}
+
+[data-theme="dark"] .btn-action-soft-delete {
+  color: #fca5a5 !important;
+  border-color: rgba(248, 113, 113, 0.45) !important;
 }
 
 [data-theme="dark"] .btn-icon {

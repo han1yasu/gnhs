@@ -686,6 +686,14 @@ $content = <<<HTML
             </div>
           </div>
         </div>
+        <div class="as-form-group" style="margin-top:10px">
+          <label>Student Birthday <span class="opt">(Optional — Age is auto-computed)</span></label>
+          <div class="as-input-wrap">
+            <i class="fas fa-cake-candles"></i>
+            <input type="date" id="stuBirthday" onchange="var b=this.value,el=document.getElementById('stuComputedAgeLbl');if(!el)return;if(!b){el.textContent='';return;}var d=new Date(b+'T00:00:00'),t=new Date(),a=t.getFullYear()-d.getFullYear();if(t.getMonth()<d.getMonth()||(t.getMonth()===d.getMonth()&&t.getDate()<d.getDate()))a--;el.textContent=(!isNaN(a)&&a>=5&&a<=100)?('Auto-computed age: '+a+' yrs old'):'Invalid birthday';"/>
+          </div>
+          <div id="stuComputedAgeLbl" class="as-helper" style="color:#16a34a;font-weight:700"></div>
+        </div>
 
         <!-- 4. Security & Temporary Password -->
         <div class="as-section-tag">
@@ -990,7 +998,8 @@ async function handleStudentEnroll(e) {
         confirm: pass,
         role: 'student',
         id_number: lrn,
-        grade_section: fullGrade
+        grade_section: fullGrade,
+        birthday: document.getElementById('stuBirthday')?.value || ''
       })
     });
 
@@ -1021,6 +1030,8 @@ async function handleStudentEnroll(e) {
       document.getElementById('stuSuffix').value = '';
       document.getElementById('stuLrn').value = '';
       document.getElementById('stuEmail').value = '';
+      if (document.getElementById('stuBirthday')) document.getElementById('stuBirthday').value = '';
+      if (document.getElementById('stuComputedAgeLbl')) document.getElementById('stuComputedAgeLbl').textContent = '';
       setPresetPassword();
 
       if (typeof showToast === 'function') {
@@ -1143,19 +1154,39 @@ function handleCsvFileSelected(e) {
   }
 }
 
+function normalizeCsvEncoding(str) {
+  if (!str) return '';
+  let out = String(str).replace(/^\uFEFF/, '');
+  // Repair double-encoded UTF-8 sequences (e.g. "NuÃ±ez" -> "Nuñez")
+  if (/[\u00C2-\u00C3][\u0080-\u00BF]/.test(out)) {
+    try {
+      const repaired = decodeURIComponent(escape(out));
+      if (repaired) out = repaired;
+    } catch (e) {}
+  }
+  return out;
+}
+
 function processCsvFile(file) {
   if (!file) return;
-  if (!file.name.toLowerCase().endsWith('.csv') && file.type !== 'text/csv') {
+  if (!file.name.toLowerCase().endsWith('.csv') && file.type !== 'text/csv' && file.type !== 'application/vnd.ms-excel') {
     alert('Please select a valid .csv spreadsheet file.');
     return;
   }
 
   const reader = new FileReader();
   reader.onload = function(e) {
-    const text = e.target.result;
+    const buf = e.target.result;
+    let text = '';
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(buf);
+    } catch (err) {
+      text = new TextDecoder('windows-1252').decode(buf);
+    }
+    text = normalizeCsvEncoding(text);
     parseAndPreviewCsv(text, file.name, file.size);
   };
-  reader.readAsText(file);
+  reader.readAsArrayBuffer(file);
 }
 
 function parseCsvText(text) {

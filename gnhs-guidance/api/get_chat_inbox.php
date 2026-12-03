@@ -9,15 +9,16 @@ $archiveId = (int)($_GET['archive_id'] ?? 0);
 $caseId = (int)($_GET['case_id'] ?? 0);
 
 if ($isCounselor) {
+    $counselorScope = "(c.assigned_to = ? OR c.assigned_to IS NULL)";
     if ($archiveId) {
-        $whereClause = "c.id = ?";
-        $params = [$user['id'], $archiveId];
+        $whereClause = "c.id = ? AND {$counselorScope}";
+        $params = [$user['id'], $archiveId, $user['id']];
     } elseif ($caseId) {
-        $whereClause = "(c.id = ? OR c.status != 'resolved')";
-        $params = [$user['id'], $caseId];
+        $whereClause = "(c.id = ? OR c.status != 'resolved') AND c.deleted_at IS NULL AND {$counselorScope}";
+        $params = [$user['id'], $caseId, $user['id']];
     } else {
-        $whereClause = "c.status != 'resolved'";
-        $params = [$user['id']];
+        $whereClause = "c.status != 'resolved' AND c.deleted_at IS NULL AND {$counselorScope}";
+        $params = [$user['id'], $user['id']];
     }
     
     $orderClause = $caseId ? "(c.id = $caseId) DESC, latest_message_time DESC, c.updated_at DESC" : "latest_message_time DESC, c.updated_at DESC";

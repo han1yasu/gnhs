@@ -24,7 +24,7 @@ try {
         jsonOut(['success'=>false,'message'=>'Access denied.'], 403);
     }
 
-    // Check case details
+    // Check case details and enforce confidential 1-on-1 counselor assignment boundary
     $caseStmt = $db->prepare("SELECT c.*, 
         CASE WHEN c.is_anonymous = 1 THEN 'Anonymous Student' ELSE CONCAT(su.first_name, ' ', su.last_name) END as student_name,
         CASE WHEN c.is_anonymous = 1 THEN NULL ELSE su.avatar_photo END as student_avatar,
@@ -37,6 +37,12 @@ try {
         WHERE c.id = ?");
     $caseStmt->execute([$caseId]);
     $caseInfo = $caseStmt->fetch(PDO::FETCH_ASSOC);
+    if (!$caseInfo) {
+        jsonOut(['success'=>false,'message'=>'Case not found.'], 404);
+    }
+    if (isAdminRole($user['role'] ?? '') && !empty($caseInfo['assigned_to']) && (int)$caseInfo['assigned_to'] !== (int)$user['id']) {
+        jsonOut(['success'=>false,'message'=>'Confidentiality restriction: This private 1-on-1 case chat is strictly assigned to another guidance counselor.'], 403);
+    }
     $isCaseAnon = !empty($caseInfo['is_anonymous']);
     if ($isCaseAnon && isAdminRole($user['role'] ?? '')) {
         $caseInfo['student_id'] = null;

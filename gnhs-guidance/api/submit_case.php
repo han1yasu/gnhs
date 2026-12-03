@@ -63,11 +63,15 @@ if ($descWordCount > 400) {
     jsonOut(['success'=>false, 'message'=>"Description must not exceed 400 words (currently {$descWordCount} words). Please shorten your description."]);
 }
 
-// Check subject for spam / gibberish if longer than 15 chars
-if (strlen($subject) >= 15) {
-    $subjCheck = validateContentQuality($subject, 5, 50);
-    if (!$subjCheck['valid'] && !str_contains($subjCheck['message'], 'at least')) {
-        jsonOut(['success'=>false, 'message'=>'Subject contains random letters, gibberish, or spam. Please write a meaningful subject.']);
+// Check subject, witness, and reported student fields for placeholder / spam / gibberish regardless of length
+$subjCheck = validateContentQuality($subject, 4, 50);
+if (!$subjCheck['valid']) {
+    jsonOut(['success'=>false, 'message'=>'Subject contains placeholder text, random letters, gibberish, or spam. Please write a meaningful subject.']);
+}
+if ($isPeerReport && !empty($reportedStudentName)) {
+    $repCheck = validateContentQuality($reportedStudentName, 2, 20);
+    if (!$repCheck['valid']) {
+        jsonOut(['success'=>false, 'message'=>'Affected student name contains invalid or spam text. Please enter a real student name.']);
     }
 }
 
@@ -79,6 +83,10 @@ if (!empty($witnesses)) {
     $witWords = preg_split('/\s+/u', trim($witnesses), -1, PREG_SPLIT_NO_EMPTY);
     if (count($witWords) > 15) {
         jsonOut(['success'=>false, 'message'=>'Witnesses field cannot exceed 15 words. Please provide just the full name(s).']);
+    }
+    $witCheck = validateContentQuality($witnesses, 2, 15);
+    if (!$witCheck['valid']) {
+        jsonOut(['success'=>false, 'message'=>'Witnesses field contains invalid, spam, or placeholder text.']);
     }
 }
 

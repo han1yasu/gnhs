@@ -29,7 +29,7 @@ try {
         jsonOut(['success'=>false, 'message'=>'Only Top Administrators (Principal / Developer) can reset 2FA for admin or guidance accounts.'], 403);
     }
     
-    $action = trim($raw['action'] ?? 'reset'); // 'reset' or 'dismiss'
+    $action = trim($raw['action'] ?? $_GET['action'] ?? 'reset'); // 'reset' or 'dismiss'
     $itAdminName = $adminUser['first_name'] . ' ' . $adminUser['last_name'];
     
     if ($action === 'dismiss') {
@@ -46,14 +46,17 @@ try {
             ]);
         } catch (Exception $e) {}
 
+        logAuditEvent($db, $adminUser, 'DISMISS_2FA_RESET', 'user', $userId, (string)($targetUser['email'] ?? ''), 'Dismissed 2FA reset request.');
         jsonOut([
             'success' => true,
             'message' => '2FA reset request for ' . $targetUser['first_name'] . ' ' . $targetUser['last_name'] . ' was dismissed.'
         ]);
     } else {
-        // Reset 2FA configuration
-        $updateStmt = $db->prepare("UPDATE users SET totp_secret = NULL, totp_enabled = 0, totp_reset_requested = 0 WHERE id = ?");
-        $updateStmt->execute([$userId]);
+        // Generate brand-new Base32 TOTP secret immediately so waiting user receives working QR + key in real time
+        require_once __DIR__ . '/../src/PureOTP.php';
+        $newSecret = PureOTP::generateSecret(16);
+        $updateStmt = $db->prepare("UPDATE users SET totp_secret = ?, totp_enabled = 0, totp_reset_requested = 0 WHERE id = ?");
+        $updateStmt->execute([$newSecret, $userId]);
         
         // Add in-app notification for the target user
         try {
@@ -61,13 +64,14 @@ try {
             $notifStmt->execute([
                 $userId,
                 '2FA Authenticator Reset Approved',
-                "Your Two-Factor Authenticator (2FA) was reset by Guidance Counselor $itAdminName. You can scan a fresh QR code upon your next login."
+                "Your Two-Factor Authenticator (2FA) was reset by Guidance Counselor $itAdminName. Your new QR code and manual key are ready."
             ]);
         } catch (Exception $e) {}
-        
+
+        logAuditEvent($db, $adminUser, 'APPROVE_2FA_RESET', 'user', $userId, (string)($targetUser['email'] ?? ''), 'Reset 2FA authenticator secret for user.');
         jsonOut([
             'success' => true,
-            'message' => '2FA has been successfully reset for ' . $targetUser['first_name'] . ' ' . $targetUser['last_name'] . '. They can now scan a new QR code upon their next login.'
+            'message' => '2FA has been successfully reset for ' . $targetUser['first_name'] . ' ' . $targetUser['last_name'] . '. A brand-new QR code and setup key are now active.'
         ]);
     }
 } catch (Exception $e) {

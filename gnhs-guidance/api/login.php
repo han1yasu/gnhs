@@ -84,10 +84,9 @@ try {
         ]);
     }
 
-    // Role check
+    // Role check (generic error to avoid leaking account roles)
     if ($role && $user['role'] !== $role) {
-        $labels = ['super_admin'=>'System Admin (Principal / Developer)','admin'=>'Guidance Counselor','teacher'=>'Teacher','student'=>'Student'];
-        jsonOut(['success'=>false,'message'=>'This account is registered as a '.($labels[$user['role']]??$user['role']).', not a '.($labels[$role]??$role).'.']);
+        jsonOut(['success'=>false,'message'=>'Invalid credentials or this account is not authorized for the selected portal.']);
     }
 
     // ── 2FA Check ──────────────────────────────────────────────────
@@ -98,6 +97,7 @@ try {
         $db->prepare("UPDATE users SET totp_secret = ? WHERE id = ?")->execute([$secret, $user['id']]);
     }
     
+    $_SESSION['totp_failed_attempts'] = 0;
     $_SESSION['pending_user'] = [
         'id'           => $user['id'],
         'email'        => $user['email'],

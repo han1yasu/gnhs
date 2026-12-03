@@ -8,17 +8,34 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $raw        = json_decode(file_get_contents('php://input'), true);
-$firstName  = trim($raw['first_name']   ?? '');
-$lastName   = trim($raw['last_name']    ?? '');
-$email      = trim($raw['email']        ?? '');
+$firstName  = trim(normalizeUtf8String((string)($raw['first_name']   ?? '')));
+$lastName   = trim(normalizeUtf8String((string)($raw['last_name']    ?? '')));
+$email      = trim(normalizeUtf8String((string)($raw['email']        ?? '')));
 $password   = trim($raw['password']     ?? '');
 $confirm    = trim($raw['confirm']      ?? '');
 $role       = trim($raw['role']         ?? 'student');
 $idNumber   = trim($raw['id_number']    ?? '');
-$grade      = trim($raw['grade_section'] ?? '');
-$middleName = trim($raw['middle_name']  ?? '');
-$suffix     = trim($raw['suffix']       ?? '');
-$position   = trim($raw['position']     ?? '');
+$grade      = trim(normalizeUtf8String((string)($raw['grade_section'] ?? '')));
+$middleName = trim(normalizeUtf8String((string)($raw['middle_name']  ?? '')));
+$suffix     = trim(normalizeUtf8String((string)($raw['suffix']       ?? '')));
+$position   = trim(normalizeUtf8String((string)($raw['position']     ?? '')));
+$birthdayRaw= trim((string)($raw['birthday'] ?? ''));
+$birthdayVal= null;
+$computedAge= null;
+if ($birthdayRaw !== '') {
+    $bdt = DateTime::createFromFormat('Y-m-d', $birthdayRaw);
+    $errs = DateTime::getLastErrors();
+    if ($bdt && (!$errs || ($errs['warning_count'] === 0 && $errs['error_count'] === 0))) {
+        $todayDt = new DateTime('today');
+        if ($bdt <= $todayDt) {
+            $ageCalc = (int)$bdt->diff($todayDt)->y;
+            if ($ageCalc >= 5 && $ageCalc <= 100) {
+                $birthdayVal = $birthdayRaw;
+                $computedAge = $ageCalc;
+            }
+        }
+    }
+}
 if ($role === 'super_admin' && $position === '') {
     $position = 'Principal';
 } elseif ($role === 'admin' && $position === '') {
@@ -86,13 +103,13 @@ try {
     }
 
     $hash    = password_hash($password, PASSWORD_BCRYPT);
-    $initials = strtoupper($firstName[0].($lastName[0]??''));
+    $initials = mb_strtoupper(mb_substr($firstName, 0, 1, 'UTF-8') . mb_substr($lastName, 0, 1, 'UTF-8'), 'UTF-8');
 
     require_once __DIR__ . '/../src/PureOTP.php';
     $totpSecret = PureOTP::generateSecret(16);
 
-    $stmt = $db->prepare("INSERT INTO users (first_name,last_name,email,id_number,password,role,position,grade_section,avatar_initials,middle_name,suffix,totp_secret,totp_enabled,is_setup_complete) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,0)");
-    $stmt->execute([$firstName,$lastName,$email,$idNumber,$hash,$role,$position,$grade,$initials,$middleName,$suffix,$totpSecret]);
+    $stmt = $db->prepare("INSERT INTO users (first_name,last_name,email,id_number,password,role,position,grade_section,avatar_initials,middle_name,suffix,birthday,age,totp_secret,totp_enabled,is_setup_complete) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0)");
+    $stmt->execute([$firstName,$lastName,$email,$idNumber,$hash,$role,$position,$grade,$initials,$middleName,$suffix,$birthdayVal,$computedAge,$totpSecret]);
     $newUserId = (int)$db->lastInsertId();
 
     // If created by an authenticated Admin, Counselor, or Teacher, do not alter their active session

@@ -387,7 +387,7 @@ function renderLayout(array $user, string $pageTitle, string $activeNav, string 
       <strong>Notifications</strong>
       <div style="display:flex;align-items:center;gap:8px">
         <?php if ($isAnyAdmin): ?>
-        <button type="button" id="pushPermBtn" onclick="requestUrgentPushPermission()" style="display:none;font-size:11px;font-weight:700;background:#ffedd5;color:#c2410c;border:1px solid #fdba74;padding:3px 8px;border-radius:6px;cursor:pointer" title="Receive real-time OS browser push alerts for urgent cases even when minimized">
+        <button type="button" id="pushPermBtn" onclick="event.stopPropagation(); requestUrgentPushPermission(event);" style="display:none;font-size:11px;font-weight:700;background:#ffedd5;color:#c2410c;border:1px solid #fdba74;padding:3px 8px;border-radius:6px;cursor:pointer;align-items:center;gap:4px" title="Receive real-time OS browser push alerts for urgent cases even when minimized">
           <i class="fas fa-bell"></i> Enable Push
         </button>
         <?php endif; ?>
@@ -851,6 +851,7 @@ function getNotifPagePrefix() {
 }
 
 async function toggleNotifs() {
+  refreshPushPermissionUi();
   const dd = document.getElementById('notifDropdown');
   if (!dd) return;
   dd.classList.toggle('hidden');
@@ -1194,25 +1195,148 @@ async function markAllRead() {
 // Ensure notification badge shows unread count on initial page load & keep polling silently for Urgent Browser Push Alerts
 function refreshPushPermissionUi() {
   const btn = document.getElementById('pushPermBtn');
-  if (!btn || !('Notification' in window)) return;
-  btn.style.display = (Notification.permission === 'default') ? 'inline-flex' : 'none';
-}
-
-window.requestUrgentPushPermission = async function() {
+  if (!btn) return;
   if (!('Notification' in window)) {
-    if (typeof showToast === 'function') showToast('Desktop notifications are not supported on this browser.', 'info');
+    btn.style.display = 'inline-flex';
+    btn.innerHTML = '<i class="fas fa-bell-slash"></i> Push N/A';
+    btn.style.background = '#f3f4f6';
+    btn.style.color = '#6b7280';
+    btn.style.borderColor = '#d1d5db';
+    btn.title = 'Desktop notifications are not supported by this browser. In-app urgent alerts remain active.';
     return;
   }
-  const perm = await Notification.requestPermission();
-  refreshPushPermissionUi();
+  const perm = Notification.permission;
+  btn.style.display = 'inline-flex';
   if (perm === 'granted') {
-    if (typeof showToast === 'function') showToast('Real-time urgent push alerts enabled!', 'success');
-    try {
-      new Notification('GNHS Guidance Push Alerts Active', {
-        body: 'You will receive real-time alerts for Urgent / Severe student cases even when this tab is in the background.',
-        icon: '/gnhs-guidance/gnhs.png'
+    btn.innerHTML = '<i class="fas fa-check-circle"></i> Push On';
+    btn.style.background = '#dcfce7';
+    btn.style.color = '#15803d';
+    btn.style.borderColor = '#86efac';
+    btn.title = 'Desktop push notifications are enabled. Click to send a test alert.';
+  } else if (perm === 'denied') {
+    btn.innerHTML = '<i class="fas fa-bell-slash"></i> Push Blocked';
+    btn.style.background = '#fee2e2';
+    btn.style.color = '#b91c1c';
+    btn.style.borderColor = '#fca5a5';
+    btn.title = 'Notifications are blocked by your browser for this site. Click for steps to Allow notifications.';
+  } else {
+    btn.innerHTML = '<i class="fas fa-bell"></i> Enable Push';
+    btn.style.background = '#ffedd5';
+    btn.style.color = '#c2410c';
+    btn.style.borderColor = '#fdba74';
+    btn.title = 'Click to allow browser desktop push alerts for Urgent / High-Priority cases.';
+  }
+}
+
+function showPushPermissionHelpDialog(reasonMsg) {
+  let m = document.getElementById('pushPermHelpModal');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'pushPermHelpModal';
+    m.className = 'modal-overlay hidden';
+    m.style.cssText = 'z-index:100450;';
+    m.onclick = function(ev) { if (ev.target === m) { m.classList.add('hidden'); m.style.display = 'none'; } };
+    m.innerHTML = `
+      <div class="modal-box" style="max-width:450px;width:94%;padding:24px;border-radius:16px">
+        <button type="button" class="modal-close" onclick="const pm=document.getElementById('pushPermHelpModal');if(pm){pm.classList.add('hidden');pm.style.display='none';}"><i class="fas fa-times"></i></button>
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+          <div style="width:42px;height:42px;border-radius:12px;background:#ffedd5;color:#c2410c;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0">
+            <i class="fas fa-bell"></i>
+          </div>
+          <div>
+            <h3 style="margin:0;font-size:16.5px;font-weight:800;color:var(--text)">Browser Notification Permission</h3>
+            <div style="font-size:12px;color:var(--text-3);margin-top:2px">Allow desktop alerts for High-Priority cases</div>
+          </div>
+        </div>
+        <p id="pushPermHelpText" style="font-size:13px;line-height:1.55;color:var(--text-2);margin:0 0 12px"></p>
+        <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;font-size:12.5px;line-height:1.6;color:var(--text);margin-bottom:16px">
+          <strong>How to enable the browser popup:</strong><br>
+          1. Click the <strong>site settings / lock icon</strong> (<i class="fas fa-sliders-h"></i> or <i class="fas fa-lock"></i>) on the left side of the browser address bar.<br>
+          2. Set <strong>Notifications</strong> to <strong>Allow</strong> (or click <em>Reset permission</em>).<br>
+          3. Reload the page — or click <strong>Retry Prompt</strong> below.
+        </div>
+        <div style="display:flex;gap:8px;justify-content:flex-end">
+          <button type="button" class="btn-secondary" onclick="const pm=document.getElementById('pushPermHelpModal');if(pm){pm.classList.add('hidden');pm.style.display='none';}">Close</button>
+          <button type="button" class="btn-primary" onclick="const pm=document.getElementById('pushPermHelpModal');if(pm){pm.classList.add('hidden');pm.style.display='none';} requestUrgentPushPermission(event);">Retry Prompt</button>
+        </div>
+      </div>`;
+    document.body.appendChild(m);
+  }
+  const txt = document.getElementById('pushPermHelpText');
+  if (txt) txt.textContent = reasonMsg;
+  m.classList.remove('hidden');
+  m.style.display = 'flex';
+}
+
+function sendTestPushNotification() {
+  try {
+    new Notification('GNHS Guidance Push Alerts Active', {
+      body: 'You will receive real-time desktop alerts for Urgent / High-Priority cases even when this tab is minimized.',
+      icon: '/gnhs-guidance/gnhs.png',
+      tag: 'gnhs-push-test'
+    });
+  } catch (e) {
+    if (typeof showToast === 'function') {
+      showToast('Push permission is granted (desktop alerts will trigger on new Urgent cases).', 'success');
+    }
+  }
+}
+
+window.requestUrgentPushPermission = function(e) {
+  if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+
+  if (!('Notification' in window)) {
+    if (typeof showToast === 'function') {
+      showToast('Desktop notifications are not supported by this browser. In-app urgent popups are still active.', 'info');
+    }
+    return;
+  }
+
+  if (window.isSecureContext === false) {
+    showPushPermissionHelpDialog('Browsers require an HTTPS (or localhost) connection before displaying the "Show notifications" permission prompt.');
+    return;
+  }
+
+  if (Notification.permission === 'granted') {
+    refreshPushPermissionUi();
+    if (typeof showToast === 'function') showToast('Push notifications are already enabled!', 'success');
+    sendTestPushNotification();
+    return;
+  }
+
+  if (Notification.permission === 'denied') {
+    refreshPushPermissionUi();
+    showPushPermissionHelpDialog('Your browser currently has Notifications set to Block/Disabled for this site, so it cannot show the "Allow / Block" prompt again until reset in the address bar.');
+    return;
+  }
+
+  // Trigger Notification.requestPermission synchronously inside the click gesture
+  const requestedAt = Date.now();
+  let handled = false;
+  function handlePermResult(perm) {
+    if (handled) return;
+    handled = true;
+    const elapsed = Date.now() - requestedAt;
+    refreshPushPermissionUi();
+    if (perm === 'granted') {
+      if (typeof showToast === 'function') showToast('Real-time urgent push alerts enabled!', 'success');
+      sendTestPushNotification();
+    } else if (perm === 'denied') {
+      showPushPermissionHelpDialog('Notifications were blocked or silenced by the browser. Reset Notifications to Allow/Ask in the address bar site settings to enable push alerts.');
+    } else if (elapsed < 180) {
+      showPushPermissionHelpDialog('Your browser suppressed the notification permission popup automatically (quiet mode or site setting). Allow Notifications from the address bar icon to enable desktop alerts.');
+    }
+  }
+
+  try {
+    const maybePromise = Notification.requestPermission(handlePermResult);
+    if (maybePromise && typeof maybePromise.then === 'function') {
+      maybePromise.then(handlePermResult).catch(function() {
+        showPushPermissionHelpDialog('Could not open the browser notification prompt. Please check your browser site settings for Notifications.');
       });
-    } catch (e) {}
+    }
+  } catch (err) {
+    showPushPermissionHelpDialog('Could not trigger browser notification prompt: ' + (err && err.message ? err.message : 'Unsupported context.'));
   }
 };
 

@@ -5011,8 +5011,8 @@ html.theme-transitioning *::after {
 }
 
 [data-theme="dark"] input::-webkit-calendar-picker-indicator {
-  filter: invert(1) brightness(1.35) !important;
-  opacity: 0.92 !important;
+  filter: none !important;
+  opacity: 0.95 !important;
   cursor: pointer;
 }
 

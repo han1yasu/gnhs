@@ -22,7 +22,7 @@ $middleName = $dbUser['middle_name'] ?? '';
     <link rel="icon" type="image/x-icon" href="../favicon.ico?v=3">
     <link rel="shortcut icon" type="image/x-icon" href="../favicon.ico?v=3">
     <link rel="apple-touch-icon" href="../gnhs.png?v=3">
-    <link rel="stylesheet" href="../style.css?v=2.3">
+    <link rel="stylesheet" href="../style.css?v=<?= @filemtime(__DIR__ . '/../style.css') ?: '2.4' ?>">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <script>

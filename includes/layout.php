@@ -3095,10 +3095,18 @@ window.openPrintableGuidancePdfReport = function(doc) {
     .filter(sec => sec && String(sec.body || '').trim() !== '')
     .map(sec => `
       <div style="margin-top:14px;border:1px solid ${esc(sec.borderColor || '#e5e7eb')};border-left:4px solid ${esc(sec.accentColor || '#550000')};background:${esc(sec.bgColor || '#ffffff')};border-radius:6px;padding:12px 14px;page-break-inside:avoid;">
-        <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.6px;color:${esc(sec.accentColor || '#550000')};margin-bottom:6px">${esc(sec.title)}</div>
+        <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.6px;color:${esc(sec.accentColor || '#550000')};margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <span>${esc(sec.title)}</span>
+          ${sec.badge ? `<span style="font-size:9.5px;padding:2px 8px;border-radius:999px;background:#ffffff;border:1px solid ${esc(sec.borderColor || '#bfdbfe')};color:${esc(sec.accentColor || '#1d4ed8')};font-weight:800">${esc(sec.badge)}</span>` : ''}
+        </div>
         <div style="font-size:12.5px;line-height:1.6;color:#1f2937;white-space:pre-wrap">${esc(sec.body)}</div>
       </div>
     `).join('');
+
+  const isBlotterFormat = doc.format === 'blotter';
+  const blotterTagHtml = isBlotterFormat
+    ? `<div style="display:inline-block;margin-bottom:6px;padding:3px 10px;border-radius:999px;background:#fff1f2;border:1px solid #fecdd3;color:#9f1239;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:0.7px">Official Guidance Blotter Entry &amp; Narrative Record</div>`
+    : '';
 
   const sig = doc.signatures || {};
   const sig1Name  = sig.initiatorName || '—';
@@ -3130,6 +3138,7 @@ window.openPrintableGuidancePdfReport = function(doc) {
     </div>
 
     <div style="text-align:center;margin-bottom:16px;">
+      ${blotterTagHtml}
       <h2 style="margin:0;font-size:16px;font-weight:900;text-transform:uppercase;letter-spacing:0.7px;color:#111827;">${esc(doc.docTitle || 'Official Guidance Document')}</h2>
       ${doc.docSubtitle ? `<div style="font-size:12px;color:#4b5563;margin-top:3px;">${esc(doc.docSubtitle)}</div>` : ''}
     </div>

@@ -467,6 +467,8 @@ function renderArchiveConsole(data) {
   }
 
   // Peer report info banner
+  window._archivedSessionPrintData = { s, notes, allSessions, formattedDate, formattedTime, endedDateStr };
+
   const peerReportBanner = (s.is_peer_report == 1 || s.is_peer_report === '1') ? `
     <div style="background:#fdf2f8;border:1.5px solid #fbcfe8;border-radius:10px;padding:12px 16px;margin-bottom:16px;display:flex;align-items:center;gap:12px">
       <div style="width:34px;height:34px;border-radius:50%;background:#f472b6;color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0"><i class="fas fa-hand-holding-heart"></i></div>
@@ -511,7 +513,11 @@ function renderArchiveConsole(data) {
         </div>
       </div>
       <div>
-        <span class="status-badge status-resolved" style="font-size:12px;padding:4px 12px"><i class="fas fa-check"></i> Completed</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button type="button" class="btn-sm-outline" style="background:#fff;border-color:#15803d;color:#15803d;font-weight:700;padding:6px 11px;font-size:12px" onclick="printArchivedSessionPdf('standard')"><i class="fas fa-file-pdf"></i> Session PDF</button>
+          <button type="button" class="btn-sm-outline" style="background:#fff;border-color:#1d4ed8;color:#1d4ed8;font-weight:700;padding:6px 11px;font-size:12px" onclick="printArchivedSessionPdf('blotter')"><i class="fas fa-book-open"></i> Blotter Narrative</button>
+          <span class="status-badge status-resolved" style="font-size:12px;padding:4px 12px"><i class="fas fa-check"></i> Completed</span>
+        </div>
       </div>
     </div>
 
@@ -598,6 +604,60 @@ function renderArchiveConsole(data) {
       </div>
     </div>
   `;
+}
+
+function printArchivedSessionPdf(mode = 'standard') {
+  const payload = window._archivedSessionPrintData;
+  if (!payload || !payload.s || typeof window.openPrintableGuidancePdfReport !== 'function') return;
+  const { s, notes, formattedDate, formattedTime, endedDateStr } = payload;
+  const isBlotter = (mode === 'blotter');
+  const isAnon = (s.is_anonymous == 1 || s.is_anonymous === '1' || s.is_anonymous === true);
+  const stuName = isAnon ? 'Confidential (Anonymous Report)' : (s.student_name || 'Student');
+  const notesLog = Array.isArray(notes) ? notes.map(n => '[' + (n.author_name || 'Counselor') + '] ' + (n.content || '')).join('\\n\\n') : '';
+  const recBody = s.recommended_actions_text || s.recommendations || s.guidance_recommendations || 'Continue follow-up support and monitor student progress as documented.';
+
+  window.openPrintableGuidancePdfReport({
+    format: isBlotter ? 'blotter' : 'standard',
+    pdfFileName: (isBlotter ? 'GNHS_Blotter_Session_' : 'GNHS_Session_') + (s.case_number || s.id),
+    refNumber: s.case_number || ('CS-' + s.id),
+    docTitle: isBlotter ? 'Counseling Session Blotter & Individual Narrative Report' : 'Official Completed Counseling Session Report',
+    docSubtitle: s.case_subject ? ('Subject: ' + s.case_subject) : 'Guinayang National High School Guidance Office Record',
+    submittedAt: (formattedDate || '') + (formattedTime ? (' at ' + formattedTime) : ''),
+    resolvedAt: endedDateStr || 'Completed',
+    meta: [
+      { label: isBlotter ? 'Student / Participant' : 'Student', value: stuName },
+      { label: 'Grade & Section', value: isAnon ? 'Confidential' : (s.grade_section || '—') },
+      { label: 'Concern Type', value: (s.concern_type || '').replace(/_/g, ' ') },
+      { label: 'Session Date', value: (formattedDate || '—') + (formattedTime ? (' ' + formattedTime) : '') },
+      { label: 'Mode & Location', value: (s.location || 'Guidance Office') + ' (' + (s.session_type || 'In-person') + ')' },
+      { label: 'Attending Counselor', value: s.counselor_name || (window.currentUserName || 'Guidance Counselor') },
+      { label: 'Incident Date', value: s.incident_date || 'Not specified' },
+      { label: 'Status', value: 'COMPLETED' }
+    ],
+    sections: isBlotter ? [
+      { title: 'Case Narrative / Original Concern Description', body: s.case_description || '', accentColor: '#550000', borderColor: '#e5e7eb', bgColor: '#ffffff' },
+      { title: 'Witnesses Declared', body: s.witnesses || 'None declared', accentColor: '#475569', borderColor: '#cbd5e1', bgColor: '#f8fafc' },
+      { title: 'Counselor Session Notes (Official Records)', body: [s.notes, notesLog].filter(Boolean).join('\\n\\n'), accentColor: '#4b5563', borderColor: '#e5e7eb', bgColor: '#ffffff' },
+      { title: 'Official Case Resolution & Sanctions', body: [s.resolution, s.sanctions ? ('Regulated School Rule Measure: ' + s.sanctions) : ''].filter(Boolean).join('\\n\\n'), accentColor: '#15803d', borderColor: '#86efac', bgColor: '#f0fdf4' },
+      { title: 'Recommended Actions & Ongoing Guidance Advice', body: recBody, badge: s.reach_label || '', accentColor: '#1d4ed8', borderColor: '#93c5fd', bgColor: '#eff6ff' }
+    ] : [
+      { title: 'Counselor Session Notes', body: [s.notes, notesLog].filter(Boolean).join('\\n\\n'), accentColor: '#550000', borderColor: '#e5e7eb', bgColor: '#f9fafb' },
+      { title: 'Case Concern Context', body: s.case_description || '', accentColor: '#475569', borderColor: '#cbd5e1', bgColor: '#ffffff' },
+      { title: 'Official Case Resolution', body: s.resolution || '', accentColor: '#15803d', borderColor: '#86efac', bgColor: '#f0fdf4' },
+      { title: 'Guidance Recommendations & Recommended Actions', body: recBody, badge: s.reach_label || '', accentColor: '#1d4ed8', borderColor: '#bfdbfe', bgColor: '#f8fafc' },
+      { title: 'Regulated School Rule Sanction / Action', body: s.sanctions || '', accentColor: '#b91c1c', borderColor: '#fecaca', bgColor: '#fef2f2' }
+    ],
+    signatures: {
+      initiatorName: stuName,
+      initiatorRole: isAnon ? 'Anonymous Student Session' : 'Counseled Student',
+      initiatorDate: formattedDate || '—',
+      counselorName: s.counselor_name || (window.currentUserName || 'Guidance Counselor'),
+      counselorRole: 'Attending Guidance Counselor',
+      counselorDate: endedDateStr || '—',
+      verifierName: 'Office of the School Principal / Guidance Head',
+      verifierRole: 'Noted & Verified By'
+    }
+  });
 }
 </script>
 HTML;

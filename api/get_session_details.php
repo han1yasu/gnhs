@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/config.php';
+require_once __DIR__ . '/../includes/reach_analyzer.php';
 $user = requireLogin('admin');
 header('Content-Type: application/json');
 
@@ -39,6 +40,9 @@ try {
         c.witnesses,
         c.evidence_files,
         c.resolution,
+        c.guidance_recommendations,
+        c.guidance_scope,
+        c.is_against_adviser,
         c.sanctions,
         c.resolved_at,
         CONCAT(u.first_name, ' ', u.last_name) AS counselor_name
@@ -55,7 +59,25 @@ try {
         jsonOut(['success' => false, 'message' => 'Counseling session not found.'], 404);
     }
 
-    $session = decryptRowFields($session, ['notes', 'recommendations', 'case_description', 'resolution']);
+    $session = decryptRowFields($session, ['notes', 'recommendations', 'case_description', 'resolution', 'guidance_recommendations']);
+    if (empty(trim((string)($session['recommendations'] ?? ''))) && !empty(trim((string)($session['guidance_recommendations'] ?? '')))) {
+        $session['recommendations'] = $session['guidance_recommendations'];
+    }
+    $sType = !empty($session['case_id']) ? 'case' : 'referral';
+    $sId   = !empty($session['case_id']) ? (int)$session['case_id'] : (int)($session['referral_id'] ?? 0);
+    $extRef = null;
+    if ($sId > 0) {
+        try {
+            ensureExternalReferralsTable($db);
+            $eStmt = $db->prepare("SELECT * FROM external_referrals WHERE source_type = ? AND source_id = ? LIMIT 1");
+            $eStmt->execute([$sType, $sId]);
+            $extRef = $eStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            if ($extRef) $extRef = decryptRowFields($extRef, ['referral_reason', 'guidance_remarks', 'followup_notes', 'outcome']);
+        } catch (Exception $e) {}
+    }
+    $recMeta = deriveRecommendedActions($session, $sType, $extRef);
+    $session['recommended_actions_text'] = $recMeta['text'];
+    $session['reach_label'] = $recMeta['reach_label'];
     logAuditEvent($db, $user, 'VIEW_SESSION_NOTES', !empty($session['case_id']) ? 'case' : 'referral', (int)(!empty($session['case_id']) ? $session['case_id'] : $session['referral_id']), (string)($session['case_number'] ?? ''), 'Accessed counseling session dossier & encrypted notes.');
 
     // Decode evidence files if JSON string

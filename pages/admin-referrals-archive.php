@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/layout.php';
+require_once __DIR__ . '/../includes/reach_analyzer.php';
 $user = requireLogin('admin');
 $db   = getDB();
 
@@ -76,6 +77,7 @@ foreach ($refs as $r) {
     $date     = date('M d, Y', strtotime($r['submitted_at']));
     $audInfo  = $refAuditMap[$rid] ?? null;
     $sessInfo = $refSessionMap[$rid] ?? null;
+    $recInfo  = deriveRecommendedActions($r + ['recommendations' => $sessInfo['recommendations'] ?? ''], 'referral', null);
     $refData  = json_encode([
         'id'              => $rid,
         'ref_number'      => $r['ref_number'],
@@ -94,6 +96,8 @@ foreach ($refs as $r) {
         'resolved_at'     => $audInfo['date'] ?? (!empty($sessInfo['ended_at']) ? date('M d, Y g:i A', strtotime($sessInfo['ended_at'])) : $date),
         'session_notes'   => $sessInfo['notes'] ?? '',
         'recommendations' => $sessInfo['recommendations'] ?? '',
+        'recommended_actions' => $recInfo['text'],
+        'reach_label'     => $recInfo['reach_label'],
     ], JSON_HEX_QUOT | JSON_HEX_APOS);
 
     $searchTokens = [
@@ -463,8 +467,11 @@ function openArchivedRefModal(btn) {
             <i class="fas fa-comments"></i> View Chat History
           </button>
 
-          <button type="button" class="btn-sm-outline" style="width:100%;border-color:#dc2626;color:#dc2626;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;padding:8px;" onclick="printArchivedSlip(${ref.id})">
+          <button type="button" class="btn-sm-outline" style="width:100%;border-color:#dc2626;color:#dc2626;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;padding:8px;" onclick="printArchivedSlip(${ref.id}, \'standard\')">
             <i class="fas fa-file-pdf"></i> Save as PDF / Print Slip
+          </button>
+          <button type="button" class="btn-sm-outline" style="width:100%;border-color:#1d4ed8;color:#1d4ed8;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;padding:8px;" onclick="printArchivedSlip(${ref.id}, \'blotter\')">
+            <i class="fas fa-book-open"></i> Blotter Narrative (PDF)
           </button>
 
           <div style="border-top:1px solid var(--border);margin-top:8px;padding-top:12px;">
@@ -579,18 +586,21 @@ async function submitReopenArchivedReferral() {
   }
 }
 
-function printArchivedSlip(id) {
+function printArchivedSlip(id, mode = "standard") {
   const ref = window._archivedRefCurrent;
   if (!ref || typeof window.openPrintableGuidancePdfReport !== "function") {
     window.print();
     return;
   }
+  const isBlotter = (mode === "blotter");
   const typeLabel = (ref.concern_type || "").replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase());
   const initiatorRole = ref.teacher_email ? ("Referring Teacher (" + ref.teacher_email + ")") : "Referring Faculty / Teacher";
+  const recBody = ref.recommendations || ref.recommended_actions || "Follow up periodically with the student and referring adviser to verify sustained improvement.";
   window.openPrintableGuidancePdfReport({
-    pdfFileName: "GNHS_Archived_Referral_" + (ref.ref_number || id),
+    format: isBlotter ? "blotter" : "standard",
+    pdfFileName: (isBlotter ? "GNHS_Blotter_Archived_Referral_" : "GNHS_Archived_Referral_") + (ref.ref_number || id),
     refNumber: ref.ref_number || "",
-    docTitle: "Official Archived Student Referral & Counseling Action Slip",
+    docTitle: isBlotter ? "Archived Referral Blotter & Individual Narrative Report" : "Official Archived Student Referral & Counseling Action Slip",
     docSubtitle: "Preserved Guidance Referral Record for Institutional Proof",
     submittedAt: ref.submitted_at || "—",
     resolvedAt: ref.resolved_at || "—",
@@ -604,11 +614,16 @@ function printArchivedSlip(id) {
       { label: "Date Resolved", value: ref.resolved_at || "—" },
       { label: "Referring Teacher", value: ref.teacher_name || "—" }
     ],
-    sections: [
+    sections: isBlotter ? [
+      { title: "Narrative Observations / Reason for Referral", body: ref.observations || "", accentColor: "#550000", borderColor: "#e5e7eb", bgColor: "#ffffff" },
+      { title: "AI Referral Intake Summary", body: ref.ai_summary || "", accentColor: "#2563eb", borderColor: "#bfdbfe", bgColor: "#eff6ff" },
+      { title: "Guidance Counseling Notes & Conclusion", body: ref.session_notes || "", accentColor: "#15803d", borderColor: "#86efac", bgColor: "#f0fdf4" },
+      { title: "Recommended Actions & Guidance Advice", body: recBody, badge: ref.reach_label || "", accentColor: "#1d4ed8", borderColor: "#93c5fd", bgColor: "#eff6ff" }
+    ] : [
       { title: "AI Referral Intake Summary", body: ref.ai_summary || "", accentColor: "#2563eb", borderColor: "#bfdbfe", bgColor: "#eff6ff" },
       { title: "Teacher\x27s Observations / Reason for Referral", body: ref.observations || "", accentColor: "#550000", borderColor: "#e5e7eb", bgColor: "#f9fafb" },
       { title: "Guidance Counseling Notes & Conclusion", body: ref.session_notes || "", accentColor: "#15803d", borderColor: "#86efac", bgColor: "#f0fdf4" },
-      { title: "Guidance Recommendations / Advice", body: ref.recommendations || "", accentColor: "#1d4ed8", borderColor: "#bfdbfe", bgColor: "#f8fafc" }
+      { title: "Guidance Recommendations & Recommended Actions", body: recBody, badge: ref.reach_label || "", accentColor: "#1d4ed8", borderColor: "#bfdbfe", bgColor: "#f8fafc" }
     ],
     signatures: {
       initiatorName: ref.teacher_name || "Referring Teacher",

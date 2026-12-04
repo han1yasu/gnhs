@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/config.php';
+require_once __DIR__ . '/../includes/reach_analyzer.php';
 startSession();
 header('Content-Type: application/json');
 
@@ -76,6 +77,13 @@ try {
     $extStmt = $db->prepare("SELECT * FROM external_referrals WHERE source_type='case' AND source_id=? LIMIT 1");
     $extStmt->execute([$id]);
     $externalReferral = $extStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    if ($externalReferral) {
+        $externalReferral = decryptRowFields($externalReferral, ['referral_reason', 'guidance_remarks', 'followup_notes', 'outcome']);
+    }
+
+    $recMeta = deriveRecommendedActions($case, 'case', $externalReferral);
+    $case['recommended_actions_text'] = $recMeta['text'];
+    $case['reach_label'] = $recMeta['reach_label'];
 
     // Fetch counselor / officer who resolved or last actioned the case for PDF/Print proof signatures
     $case['resolved_by_name'] = $case['assigned_counselor'] ?: null;

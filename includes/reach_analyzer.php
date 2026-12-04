@@ -330,3 +330,83 @@ function analyzeStudentSentiment(string $subject, string $description, string $c
 
     return $heuristic;
 }
+
+/**
+ * Deterministic Recommended Guidance Actions synthesizer (no external API delay).
+ * Produces concrete recommended steps for Blotter Narrative Reports & Case Reviews,
+ * blending documented counselor recommendations, external agency actions, and case context.
+ */
+function deriveRecommendedActions(array $record, string $sourceType = 'case', ?array $extRef = null): array {
+    $studentName  = !empty($record['is_anonymous']) ? 'the student' : trim((string)($record['student_name'] ?? 'the student'));
+    $concernType  = trim((string)($record['concern_type'] ?? 'general'));
+    $prioOrUrg    = strtolower(trim((string)($record['priority'] ?? ($record['case_priority'] ?? ($record['urgency'] ?? 'medium')))));
+    $status       = strtolower(trim((string)($record['case_status'] ?? ($record['status'] ?? 'pending'))));
+    $subject      = trim((string)($record['subject'] ?? ($record['case_subject'] ?? '')));
+    $detailsText  = trim((string)($record['description'] ?? ($record['case_description'] ?? ($record['observations'] ?? ''))));
+    $savedRecs    = trim((string)($record['guidance_recommendations'] ?? ($record['recommendations'] ?? '')));
+    $sanctions    = trim((string)($record['sanctions'] ?? ''));
+    $isAgainstAdv = !empty($record['is_against_adviser']);
+
+    $reach = smartAnalyzeGuidanceReach($sourceType, $concernType, $prioOrUrg, $studentName, $subject, $detailsText);
+    $explicitScope = trim((string)($record['guidance_scope'] ?? ''));
+    $isOutside = ($explicitScope === 'outside_reach') || (!empty($extRef['destination'])) || ($reach['reach'] === 'outside_reach');
+
+    $actions = [];
+
+    if ($savedRecs !== '') {
+        $actions[] = "Documented Counselor Recommendation: " . $savedRecs;
+    }
+
+    if ($extRef && !empty($extRef['destination'])) {
+        $dest = trim((string)$extRef['destination']);
+        $rem  = trim((string)($extRef['guidance_remarks'] ?? ''));
+        $extSt = ucwords(str_replace('_', ' ', (string)($extRef['status'] ?? 'referred')));
+        $line = "External Escalation ({$dest} — {$extSt})";
+        if ($rem !== '') $line .= ": {$rem}";
+        elseif (!empty($extRef['referral_reason'])) $line .= ": " . trim((string)$extRef['referral_reason']);
+        $actions[] = $line;
+    } elseif ($isOutside && !empty($reach['suggested_destination']) && $reach['suggested_destination'] !== 'Within Guidance Office Counseling') {
+        $reason = trim((string)($reach['suggested_reason'] ?? 'Requires specialized external intervention.'));
+        $actions[] = "Initiate External Referral to {$reach['suggested_destination']}: {$reason}";
+    }
+
+    if (($prioOrUrg === 'high' || $prioOrUrg === 'urgent' || (int)($record['sentiment_score'] ?? 0) >= 75) && !in_array($status, ['resolved', 'closed', 'completed'], true)) {
+        $actions[] = "Prioritize immediate counselor intake/safety check within 24 hours and coordinate guardian conference where safe and appropriate.";
+    }
+
+    if ($isAgainstAdv) {
+        $actions[] = "Enforce strict Class Adviser confidentiality barrier; keep follow-up communication exclusively between Student, Guidance Counselor, and School Head.";
+    }
+
+    if (in_array($status, ['resolved', 'closed', 'completed'], true)) {
+        if ($savedRecs === '') {
+            $actions[] = "Conduct periodic post-closure wellness check-in to confirm sustained improvement and prevent recurrence.";
+        }
+    } elseif ($status === 'ongoing') {
+        $actions[] = "Continue scheduled guidance counseling check-ins and update session progress notes until clear stability criteria are met.";
+    } else {
+        $actions[] = "Schedule initial intake counseling session, clarify facts with involved parties/witnesses, and establish a written support plan.";
+    }
+
+    $engineRemark = trim((string)($reach['suggested_remarks'] ?? ''));
+    if ($engineRemark !== '' && stripos(implode(' ', $actions), $engineRemark) === false && !in_array($status, ['resolved', 'closed', 'completed'], true)) {
+        $actions[] = $engineRemark;
+    }
+
+    if ($sanctions !== '' && stripos(implode(' ', $actions), $sanctions) === false) {
+        $actions[] = "Ensure compliance monitoring for imposed school rule measure: {$sanctions}.";
+    }
+
+    $numbered = [];
+    foreach ($actions as $idx => $act) {
+        $numbered[] = ($idx + 1) . ". " . $act;
+    }
+
+    return [
+        'reach'       => $isOutside ? 'outside_reach' : 'within_reach',
+        'reach_label' => $isOutside ? '4B. Outside Guidance Reach' : '4A. Within Guidance Reach',
+        'destination' => $extRef['destination'] ?? ($reach['suggested_destination'] ?? 'Within Guidance Office Counseling'),
+        'actions'     => $actions,
+        'text'        => implode("\n", $numbered),
+    ];
+}

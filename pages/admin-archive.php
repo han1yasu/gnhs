@@ -365,8 +365,10 @@ async function viewArchivedCase(id) {
         +'<div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">'
         +'<div style="font-size:12px;color:var(--text-3)">Export official PDF record or reopen this archived case.</div>'
         +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
-        +'<button type="button" class="btn-sm-outline" style="border-color:#dc2626;color:#dc2626;font-weight:700;padding:8px 14px;display:inline-flex;align-items:center;gap:6px;cursor:pointer" onclick="printArchivedCasePdf()">'
+        +'<button type="button" class="btn-sm-outline" style="border-color:#dc2626;color:#dc2626;font-weight:700;padding:8px 14px;display:inline-flex;align-items:center;gap:6px;cursor:pointer" onclick="printArchivedCasePdf(\'standard\')">'
         +'<i class="fas fa-file-pdf"></i> Print / Save as PDF</button>'
+        +'<button type="button" class="btn-sm-outline" style="border-color:#1d4ed8;color:#1d4ed8;font-weight:700;padding:8px 14px;display:inline-flex;align-items:center;gap:6px;cursor:pointer" onclick="printArchivedCasePdf(\'blotter\')">'
+        +'<i class="fas fa-book-open"></i> Blotter Narrative (PDF)</button>'
         +'<button type="button" class="btn-sm-outline" data-case-id="'+c.id+'" data-case-num="'+escapeHtml(c.case_number)+'" data-student-name="'+escapeHtml(c.student_name||'Student')+'" style="border-color:#7e22ce;color:#7e22ce;font-weight:700;padding:8px 14px;display:inline-flex;align-items:center;gap:6px;cursor:pointer" onclick="openReopenCaseFromBtn(this)">'
         +'<i class="fas fa-undo"></i> Reopen Case</button></div></div>';
     }
@@ -476,40 +478,51 @@ async function submitReopenArchivedCase() {
   }
 }
 
-function printArchivedCasePdf() {
+function printArchivedCasePdf(mode = 'standard') {
   const data = window._archivedCasePrintData;
   if (!data || !data.c || typeof window.openPrintableGuidancePdfReport !== 'function') return;
   const c = data.c;
   const notes = Array.isArray(data.notes) ? data.notes : [];
+  const isBlotter = (mode === 'blotter');
   const isAnon = (c.is_anonymous == 1 || c.is_anonymous === '1' || c.is_anonymous === true);
   const submitterName = isAnon ? 'Confidential (Anonymous Report)' : (c.student_name || 'Student');
   const counselorName = c.resolved_by_name || c.assigned_counselor || (window.currentUserName || 'Guidance Counselor');
   const counselorRole = c.resolved_by_role || 'Guidance Counselor';
   const notesText = notes.map(n => '[' + (n.author_name || 'Counselor') + '] ' + (n.content || '')).join('\\n\\n');
+  const recActionsBody = c.recommended_actions_text || c.guidance_recommendations || 'Maintain periodic wellness check-in and adhere to documented counseling closure recommendations.';
 
   window.openPrintableGuidancePdfReport({
-    pdfFileName: 'GNHS_Archived_Case_' + (c.case_number || c.id),
+    format: isBlotter ? 'blotter' : 'standard',
+    pdfFileName: (isBlotter ? 'GNHS_Blotter_Archived_Case_' : 'GNHS_Archived_Case_') + (c.case_number || c.id),
     refNumber: c.case_number || '',
-    docTitle: 'Official Archived Guidance Case, Resolution & Sanctions Report',
+    docTitle: isBlotter ? 'Archived Guidance Blotter & Individual Narrative Report' : 'Official Archived Guidance Case, Resolution & Sanctions Report',
     docSubtitle: c.subject ? ('Subject: ' + c.subject) : 'Preserved Institutional Counseling Record',
     submittedAt: c.submitted_at || '—',
     resolvedAt: c.resolved_at || c.updated_at || '—',
     meta: [
-      { label: 'Student', value: submitterName },
+      { label: isBlotter ? 'Complainant / Student' : 'Student', value: submitterName },
       { label: 'Grade & Section', value: isAnon ? 'Confidential' : (c.grade_section || '—') },
       { label: 'Concern Type', value: (c.concern_type || '').replace(/_/g, ' ') },
       { label: 'Status', value: String(c.status || 'resolved').toUpperCase() },
       { label: 'Priority', value: String(c.priority || 'medium').toUpperCase() },
+      ...(isBlotter ? [{ label: 'Incident Date', value: c.incident_date || 'Not specified' }] : []),
       { label: 'Submitted Date', value: c.submitted_at || '—' },
       { label: 'Resolved Date', value: c.resolved_at || '—' },
       { label: 'Resolution Process', value: c.resolution_process || 'Guidance Resolution' }
     ],
-    sections: [
+    sections: isBlotter ? [
+      { title: 'Narrative Statement / Incident Blotter Account', body: c.description || '', accentColor: '#550000', borderColor: '#e5e7eb', bgColor: '#ffffff' },
+      { title: 'AI Intake Summary', body: c.ai_summary || '', accentColor: '#2563eb', borderColor: '#bfdbfe', bgColor: '#eff6ff' },
+      { title: 'Witnesses Declared', body: c.witnesses || 'None declared', accentColor: '#475569', borderColor: '#cbd5e1', bgColor: '#f8fafc' },
+      { title: 'Counselor Notes & Action Log', body: notesText, accentColor: '#4b5563', borderColor: '#e5e7eb', bgColor: '#ffffff' },
+      { title: 'Official Disposition / Resolution & Sanctions', body: [c.resolution, c.sanctions ? ('Regulated School Rule Sanction: ' + c.sanctions) : ''].filter(Boolean).join('\\n\\n'), accentColor: '#15803d', borderColor: '#86efac', bgColor: '#f0fdf4' },
+      { title: 'Recommended Actions & Ongoing Care', body: recActionsBody, badge: c.reach_label || '', accentColor: '#1d4ed8', borderColor: '#93c5fd', bgColor: '#eff6ff' }
+    ] : [
       { title: 'AI Intake Summary', body: c.ai_summary || '', accentColor: '#2563eb', borderColor: '#bfdbfe', bgColor: '#eff6ff' },
       { title: 'Student Concern Description / Statement', body: c.description || '', accentColor: '#550000', borderColor: '#e5e7eb', bgColor: '#f9fafb' },
       { title: 'Witnesses Mentioned', body: c.witnesses || '', accentColor: '#6b7280', borderColor: '#e5e7eb', bgColor: '#ffffff' },
       { title: 'Official Case Resolution', body: c.resolution || '', accentColor: '#15803d', borderColor: '#86efac', bgColor: '#f0fdf4' },
-      { title: 'Guidance Recommendations & Advice', body: c.guidance_recommendations || '', accentColor: '#1d4ed8', borderColor: '#bfdbfe', bgColor: '#f8fafc' },
+      { title: 'Guidance Recommendations & Recommended Actions', body: recActionsBody, badge: c.reach_label || '', accentColor: '#1d4ed8', borderColor: '#bfdbfe', bgColor: '#f8fafc' },
       { title: 'Regulated School Rule Sanction / Disciplinary Action', body: c.sanctions || '', accentColor: '#b91c1c', borderColor: '#fecaca', bgColor: '#fef2f2' },
       { title: 'Counselor Notes & Action Log', body: notesText, accentColor: '#4b5563', borderColor: '#e5e7eb', bgColor: '#ffffff' }
     ],

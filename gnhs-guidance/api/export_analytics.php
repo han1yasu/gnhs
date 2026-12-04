@@ -1,14 +1,25 @@
 <?php
 require_once __DIR__ . '/../includes/config.php';
+require_once __DIR__ . '/../includes/reach_analyzer.php';
 $user = requireLogin('admin');
 $db   = getDB();
+ensureExternalReferralsTable($db);
+ensureCapstoneSecurityTables($db);
 
-$format   = trim($_GET['format'] ?? 'csv'); // 'csv', 'report', 'json'
-$range    = trim($_GET['range'] ?? 'last_6_months');
-$dateFrom = trim($_GET['date_from'] ?? '');
-$dateTo   = trim($_GET['date_to'] ?? '');
-$incCases = isset($_GET['include_cases']) ? (int)$_GET['include_cases'] : 1;
-$incRefs  = isset($_GET['include_referrals']) ? (int)$_GET['include_referrals'] : 1;
+$format       = trim($_GET['format'] ?? 'csv'); // 'csv', 'report', 'json'
+$reportType   = trim($_GET['report_type'] ?? 'summary'); // 'summary', 'blotter_narrative', 'recommended_actions', 'statistical'
+if (!in_array($reportType, ['summary', 'blotter_narrative', 'recommended_actions', 'statistical'], true)) {
+    $reportType = 'summary';
+}
+$statusFilter = trim($_GET['status_filter'] ?? 'all'); // 'all', 'active', 'resolved'
+if (!in_array($statusFilter, ['all', 'active', 'resolved'], true)) {
+    $statusFilter = 'all';
+}
+$range        = trim($_GET['range'] ?? 'last_6_months');
+$dateFrom     = trim($_GET['date_from'] ?? '');
+$dateTo       = trim($_GET['date_to'] ?? '');
+$incCases     = isset($_GET['include_cases']) ? (int)$_GET['include_cases'] : 1;
+$incRefs      = isset($_GET['include_referrals']) ? (int)$_GET['include_referrals'] : 1;
 
 // Resolve date boundaries
 $now = date('Y-m-d H:i:s');
@@ -55,30 +66,45 @@ switch ($range) {
         break;
 }
 
-// 1. KPI Statistics in Date Range
-$stmtTotal = $db->prepare("SELECT COUNT(*) FROM cases WHERE submitted_at >= ? AND submitted_at <= ?");
+$caseStatusClause = "deleted_at IS NULL";
+$caseStatusAliasClause = "c.deleted_at IS NULL";
+$refStatusClause = "r.deleted_at IS NULL";
+if ($statusFilter === 'active') {
+    $caseStatusClause .= " AND status NOT IN ('resolved','closed')";
+    $caseStatusAliasClause .= " AND c.status NOT IN ('resolved','closed')";
+    $refStatusClause .= " AND r.status NOT IN ('resolved','closed')";
+    $rangeLabel .= ' — Active Cases Only';
+} elseif ($statusFilter === 'resolved') {
+    $caseStatusClause .= " AND status IN ('resolved','closed')";
+    $caseStatusAliasClause .= " AND c.status IN ('resolved','closed')";
+    $refStatusClause .= " AND r.status IN ('resolved','closed')";
+    $rangeLabel .= ' — Resolved / Archived Only';
+}
+
+// 1. KPI Statistics in Date Range (excluding soft-deleted records)
+$stmtTotal = $db->prepare("SELECT COUNT(*) FROM cases WHERE {$caseStatusClause} AND submitted_at >= ? AND submitted_at <= ?");
 $stmtTotal->execute([$from, $to]);
 $totalCases = (int)$stmtTotal->fetchColumn();
 
-$stmtResolved = $db->prepare("SELECT COUNT(*) FROM cases WHERE status IN ('resolved','closed') AND submitted_at >= ? AND submitted_at <= ?");
+$stmtResolved = $db->prepare("SELECT COUNT(*) FROM cases WHERE {$caseStatusClause} AND status IN ('resolved','closed') AND submitted_at >= ? AND submitted_at <= ?");
 $stmtResolved->execute([$from, $to]);
 $resolvedCases = (int)$stmtResolved->fetchColumn();
 
-$stmtHigh = $db->prepare("SELECT COUNT(*) FROM cases WHERE priority='high' AND submitted_at >= ? AND submitted_at <= ?");
+$stmtHigh = $db->prepare("SELECT COUNT(*) FROM cases WHERE {$caseStatusClause} AND priority='high' AND submitted_at >= ? AND submitted_at <= ?");
 $stmtHigh->execute([$from, $to]);
 $highPrioCases = (int)$stmtHigh->fetchColumn();
 
-$stmtMed = $db->prepare("SELECT COUNT(*) FROM cases WHERE priority='medium' AND submitted_at >= ? AND submitted_at <= ?");
+$stmtMed = $db->prepare("SELECT COUNT(*) FROM cases WHERE {$caseStatusClause} AND priority='medium' AND submitted_at >= ? AND submitted_at <= ?");
 $stmtMed->execute([$from, $to]);
 $medPrioCases = (int)$stmtMed->fetchColumn();
 
-$stmtLow = $db->prepare("SELECT COUNT(*) FROM cases WHERE priority='low' AND submitted_at >= ? AND submitted_at <= ?");
+$stmtLow = $db->prepare("SELECT COUNT(*) FROM cases WHERE {$caseStatusClause} AND priority='low' AND submitted_at >= ? AND submitted_at <= ?");
 $stmtLow->execute([$from, $to]);
 $lowPrioCases = (int)$stmtLow->fetchColumn();
 
 $resolutionRate = $totalCases > 0 ? round(($resolvedCases / $totalCases) * 100) : 0;
 
-$stmtAvg = $db->prepare("SELECT ROUND(AVG(DATEDIFF(updated_at, submitted_at)), 1) FROM cases WHERE status IN ('resolved','closed') AND submitted_at >= ? AND submitted_at <= ?");
+$stmtAvg = $db->prepare("SELECT ROUND(AVG(DATEDIFF(COALESCE(resolved_at, updated_at), submitted_at)), 1) FROM cases WHERE {$caseStatusClause} AND status IN ('resolved','closed') AND submitted_at >= ? AND submitted_at <= ?");
 $stmtAvg->execute([$from, $to]);
 $avgDays = $stmtAvg->fetchColumn();
 if ($avgDays === null || $avgDays === false) $avgDays = 'N/A';
@@ -87,7 +113,7 @@ if ($avgDays === null || $avgDays === false) $avgDays = 'N/A';
 $stmtType = $db->prepare("
     SELECT concern_type, COUNT(*) as cnt 
     FROM cases 
-    WHERE submitted_at >= ? AND submitted_at <= ? 
+    WHERE {$caseStatusClause} AND submitted_at >= ? AND submitted_at <= ? 
     GROUP BY concern_type 
     ORDER BY cnt DESC
 ");
@@ -107,7 +133,7 @@ $stmtGrade = $db->prepare("
         COUNT(*) as cnt
     FROM cases c
     LEFT JOIN users s ON c.student_id = s.id
-    WHERE c.submitted_at >= ? AND c.submitted_at <= ?
+    WHERE {$caseStatusAliasClause} AND c.submitted_at >= ? AND c.submitted_at <= ?
     GROUP BY grade_level
     ORDER BY grade_level ASC
 ");
@@ -118,47 +144,132 @@ $byGrade = $stmtGrade->fetchAll(PDO::FETCH_ASSOC);
 $stmtStatus = $db->prepare("
     SELECT status, COUNT(*) as cnt 
     FROM cases 
-    WHERE submitted_at >= ? AND submitted_at <= ? 
+    WHERE {$caseStatusClause} AND submitted_at >= ? AND submitted_at <= ? 
     GROUP BY status 
     ORDER BY cnt DESC
 ");
 $stmtStatus->execute([$from, $to]);
 $byStatus = $stmtStatus->fetchAll(PDO::FETCH_ASSOC);
 
-// 5. Individual Case Records in Date Range
+// Pre-fetch External Referrals, Latest Counselor Session Recommendations & Case Notes Summaries
+$extRefMap = [];
+try {
+    $erRows = $db->query("SELECT * FROM external_referrals")->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($erRows as $er) {
+        $er = decryptRowFields($er, ['referral_reason', 'guidance_remarks', 'followup_notes', 'outcome']);
+        $extRefMap[$er['source_type'] . ':' . (int)$er['source_id']] = $er;
+    }
+} catch (Exception $e) {}
+
+$caseSessRecMap = [];
+$refSessMap = [];
+try {
+    $csRows = $db->query("SELECT case_id, referral_id, notes, recommendations FROM counseling_sessions WHERE deleted_at IS NULL ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($csRows as $cs) {
+        $cs = decryptRowFields($cs, ['notes', 'recommendations']);
+        if (!empty($cs['case_id']) && !isset($caseSessRecMap[(int)$cs['case_id']])) {
+            $caseSessRecMap[(int)$cs['case_id']] = $cs['recommendations'] ?? '';
+        }
+        if (!empty($cs['referral_id']) && !isset($refSessMap[(int)$cs['referral_id']])) {
+            $refSessMap[(int)$cs['referral_id']] = $cs;
+        }
+    }
+} catch (Exception $e) {}
+
+$caseNotesMap = [];
+if (in_array($reportType, ['blotter_narrative', 'recommended_actions'], true) || $format === 'json') {
+    try {
+        $cnRows = $db->query("SELECT cn.case_id, cn.content, cn.created_at, CONCAT(u.first_name,' ',u.last_name) AS author_name
+            FROM case_notes cn LEFT JOIN users u ON cn.author_id = u.id
+            WHERE cn.deleted_at IS NULL ORDER BY cn.created_at ASC")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($cnRows as $cn) {
+            $cn = decryptRowFields($cn, ['content']);
+            $cid = (int)$cn['case_id'];
+            $line = trim(($cn['author_name'] ?: 'Counselor') . ': ' . trim((string)($cn['content'] ?? '')));
+            if ($line !== '') {
+                $caseNotesMap[$cid][] = $line;
+            }
+        }
+    } catch (Exception $e) {}
+}
+
+// 5. Individual Case Records in Date Range (decrypted & enriched with blotter narrative + recommended actions)
 $caseRows = [];
-if ($incCases) {
+if ($incCases && $reportType !== 'statistical') {
     $stmtCases = $db->prepare("
         SELECT 
-            c.id, c.case_number, c.concern_type, c.priority, c.status, 
-            c.submitted_at, c.updated_at, c.is_anonymous,
-            s.first_name, s.last_name, s.grade_section, s.id_number
+            c.id, c.case_number, c.concern_type, c.subject, c.description, c.ai_summary,
+            c.witnesses, c.incident_date, c.preferred_contact, c.priority, c.status, 
+            c.submitted_at, c.updated_at, c.resolved_at, c.is_anonymous, c.is_peer_report,
+            c.reported_student_name, c.reported_student_grade, c.is_against_adviser,
+            c.resolution, c.guidance_recommendations, c.sanctions, c.resolution_process,
+            c.guidance_scope, c.sentiment_label, c.sentiment_score,
+            s.first_name, s.last_name, s.grade_section, s.id_number,
+            CONCAT(au.first_name, ' ', au.last_name) AS assigned_counselor
         FROM cases c
         LEFT JOIN users s ON c.student_id = s.id
-        WHERE c.submitted_at >= ? AND c.submitted_at <= ?
+        LEFT JOIN users au ON c.assigned_to = au.id
+        WHERE {$caseStatusAliasClause} AND c.submitted_at >= ? AND c.submitted_at <= ?
         ORDER BY c.submitted_at DESC
     ");
     $stmtCases->execute([$from, $to]);
-    $caseRows = $stmtCases->fetchAll(PDO::FETCH_ASSOC);
+    $rawCases = $stmtCases->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($rawCases as $c) {
+        $c = decryptRowFields($c, ['description', 'resolution', 'guidance_recommendations']);
+        $cid = (int)$c['id'];
+        if (empty(trim((string)($c['guidance_recommendations'] ?? ''))) && !empty($caseSessRecMap[$cid])) {
+            $c['guidance_recommendations'] = $caseSessRecMap[$cid];
+        }
+        $fullName = trim(($c['first_name'] ?? '') . ' ' . ($c['last_name'] ?? ''));
+        $c['student_name'] = !empty($c['is_anonymous']) ? 'Anonymous Student' : ($fullName !== '' ? $fullName : 'Student #' . $cid);
+        $c['student_display_grade'] = !empty($c['is_anonymous']) ? 'Confidential' : ($c['grade_section'] ?: '—');
+        $c['lrn_display'] = !empty($c['is_anonymous']) ? 'Confidential' : ($c['id_number'] ?: '—');
+
+        $extRef = $extRefMap['case:' . $cid] ?? null;
+        $recInfo = deriveRecommendedActions($c, 'case', $extRef);
+        $c['external_referral'] = $extRef;
+        $c['reach_label'] = $recInfo['reach_label'];
+        $c['recommended_actions_list'] = $recInfo['actions'];
+        $c['recommended_actions_text'] = $recInfo['text'];
+        $c['notes_log_summary'] = !empty($caseNotesMap[$cid]) ? implode("\n", $caseNotesMap[$cid]) : '';
+        $caseRows[] = $c;
+    }
 }
 
-// 6. Referrals in Date Range
+// 6. Referrals in Date Range (enriched with observations & recommended actions)
 $referralRows = [];
-$totalReferrals = 0;
-if ($incRefs) {
+$stmtRefCount = $db->prepare("SELECT COUNT(*) FROM referrals r WHERE {$refStatusClause} AND r.submitted_at >= ? AND r.submitted_at <= ?");
+$stmtRefCount->execute([$from, $to]);
+$totalReferrals = (int)$stmtRefCount->fetchColumn();
+
+if ($incRefs && $reportType !== 'statistical') {
     $stmtRefs = $db->prepare("
         SELECT 
             r.id, r.ref_number, r.student_name, r.grade_section, r.concern_type, 
-            r.urgency, r.status, r.submitted_at,
+            r.urgency, r.status, r.observations, r.ai_summary, r.guidance_scope, r.submitted_at,
             CONCAT(t.first_name, ' ', t.last_name) AS teacher_name
         FROM referrals r
         LEFT JOIN users t ON r.teacher_id = t.id
-        WHERE r.submitted_at >= ? AND r.submitted_at <= ?
+        WHERE {$refStatusClause} AND r.submitted_at >= ? AND r.submitted_at <= ?
         ORDER BY r.submitted_at DESC
     ");
     $stmtRefs->execute([$from, $to]);
-    $referralRows = $stmtRefs->fetchAll(PDO::FETCH_ASSOC);
-    $totalReferrals = count($referralRows);
+    $rawRefs = $stmtRefs->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($rawRefs as $r) {
+        $rid = (int)$r['id'];
+        $extRef = $extRefMap['referral:' . $rid] ?? null;
+        $sess = $refSessMap[$rid] ?? null;
+        if ($sess) {
+            $r['session_notes'] = $sess['notes'] ?? '';
+            $r['guidance_recommendations'] = $sess['recommendations'] ?? '';
+        }
+        $recInfo = deriveRecommendedActions($r, 'referral', $extRef);
+        $r['external_referral'] = $extRef;
+        $r['reach_label'] = $recInfo['reach_label'];
+        $r['recommended_actions_list'] = $recInfo['actions'];
+        $r['recommended_actions_text'] = $recInfo['text'];
+        $referralRows[] = $r;
+    }
 }
 
 // Format Label Helpers
@@ -172,6 +283,8 @@ function formatLabel($val) {
 if ($format === 'json') {
     jsonOut([
         'success' => true,
+        'report_type' => $reportType,
+        'status_filter' => $statusFilter,
         'range_label' => $rangeLabel,
         'date_from' => $from,
         'date_to' => $to,
@@ -194,11 +307,25 @@ if ($format === 'json') {
     exit;
 }
 
+$reportTypeTitles = [
+    'summary'             => 'Guidance Analytics & Incident Case Summary Report',
+    'blotter_narrative'   => 'Guidance Blotter & Individual Narrative Reports (with Recommended Actions)',
+    'recommended_actions' => 'Guidance Recommended Actions & Interventions Register',
+    'statistical'         => 'Guidance Statistical & Trend Breakdown Report (Leadership Brief)',
+];
+$reportTitleText = $reportTypeTitles[$reportType] ?? $reportTypeTitles['summary'];
+
 // -------------------------------------------------------------
 // FORMAT: CSV (Excel-Compatible Spreadsheet Export)
 // -------------------------------------------------------------
 if ($format === 'csv') {
-    $filename = 'GNHS_Guidance_Analytics_' . date('Ymd_His') . '.csv';
+    $typeSlugMap = [
+        'summary'             => 'Analytics_Summary',
+        'blotter_narrative'   => 'Blotter_Narratives',
+        'recommended_actions' => 'Recommended_Actions',
+        'statistical'         => 'Statistical_Breakdown',
+    ];
+    $filename = 'GNHS_' . ($typeSlugMap[$reportType] ?? 'Guidance_Report') . '_' . date('Ymd_His') . '.csv';
     header('Content-Type: text/csv; charset=UTF-8');
     header('Content-Disposition: attachment; filename="' . $filename . '"');
     header('Pragma: no-cache');
@@ -208,11 +335,17 @@ if ($format === 'csv') {
     // Output UTF-8 BOM so Excel opens accented & special chars properly
     fprintf($out, chr(0xEF).chr(0xBB).chr(0xBF));
 
-    // Helper to prevent Excel from turning dates into ######## or 12-digit LRNs into scientific notation (1.09E+11)
+    // Short fixed fields use text formula guard; long narrative text uses newline normalization + safe quote prefix
     $csvText = function ($val): string {
         $val = trim((string)$val);
         if ($val === '' || $val === '—' || $val === 'Confidential') return $val;
         return '="' . str_replace('"', '""', $val) . '"';
+    };
+    $csvProse = function ($val): string {
+        $val = preg_replace('/\s*\r?\n+\s*/', ' | ', trim((string)$val));
+        if ($val === '') return '—';
+        if (preg_match('/^[=+\-@]/', $val)) $val = "'" . $val;
+        return $val;
     };
     $csvDate = function ($dt) use ($csvText): string {
         if (empty($dt)) return '—';
@@ -223,73 +356,99 @@ if ($format === 'csv') {
 
     // Section 1: Header & Metadata
     fputcsv($out, ['GUINAYANG NATIONAL HIGH SCHOOL - GUIDANCE SERVICES OFFICE']);
-    fputcsv($out, ['ANALYTICS & INCIDENTS SUMMARY REPORT']);
+    fputcsv($out, [strtoupper($reportTitleText)]);
     fputcsv($out, ['Coverage Period:', $rangeLabel]);
     fputcsv($out, ['Generated On:', $csvText(date('F d, Y h:i A'))]);
     fputcsv($out, ['Generated By:', $user['first_name'] . ' ' . $user['last_name'] . ' (Guidance Counselor)']);
     fputcsv($out, []);
 
-    // Section 2: Executive Summary KPIs
-    fputcsv($out, ['--- EXECUTIVE SUMMARY METRICS ---']);
-    fputcsv($out, ['Metric', 'Value']);
-    fputcsv($out, ['Total Cases Recorded', $totalCases]);
-    fputcsv($out, ['Resolved / Closed Cases', $resolvedCases]);
-    fputcsv($out, ['Overall Resolution Rate', $resolutionRate . '%']);
-    fputcsv($out, ['High Priority / Urgent Cases', $highPrioCases]);
-    fputcsv($out, ['Medium Priority Cases', $medPrioCases]);
-    fputcsv($out, ['Low Priority Cases', $lowPrioCases]);
-    fputcsv($out, ['Average Resolution Time (Days)', $avgDays]);
-    fputcsv($out, ['Total Teacher Referrals in Period', $totalReferrals]);
-    fputcsv($out, []);
-
-    // Section 3: Concern Types Breakdown
-    fputcsv($out, ['--- CONCERN TYPE BREAKDOWN ---']);
-    fputcsv($out, ['Concern Category', 'Total Cases', 'Share (%)']);
-    foreach ($byType as $bt) {
-        $pct = $totalCases > 0 ? round(($bt['cnt'] / $totalCases) * 100, 1) : 0;
-        fputcsv($out, [formatLabel($bt['concern_type']), $bt['cnt'], $pct . '%']);
+    if ($reportType !== 'recommended_actions') {
+        // Section 2: Executive Summary KPIs
+        fputcsv($out, ['--- EXECUTIVE SUMMARY METRICS ---']);
+        fputcsv($out, ['Metric', 'Value']);
+        fputcsv($out, ['Total Cases Recorded', $totalCases]);
+        fputcsv($out, ['Resolved / Closed Cases', $resolvedCases]);
+        fputcsv($out, ['Overall Resolution Rate', $resolutionRate . '%']);
+        fputcsv($out, ['High Priority / Urgent Cases', $highPrioCases]);
+        fputcsv($out, ['Medium Priority Cases', $medPrioCases]);
+        fputcsv($out, ['Low Priority Cases', $lowPrioCases]);
+        fputcsv($out, ['Average Resolution Time (Days)', $avgDays]);
+        fputcsv($out, ['Total Teacher Referrals in Period', $totalReferrals]);
+        fputcsv($out, []);
     }
-    fputcsv($out, []);
 
-    // Section 4: Grade Level Breakdown
-    fputcsv($out, ['--- GRADE LEVEL DISTRIBUTION ---']);
-    fputcsv($out, ['Grade Level', 'Total Cases', 'Share (%)']);
-    foreach ($byGrade as $bg) {
-        $pct = $totalCases > 0 ? round(($bg['cnt'] / $totalCases) * 100, 1) : 0;
-        fputcsv($out, [$bg['grade_level'], $bg['cnt'], $pct . '%']);
+    if (in_array($reportType, ['summary', 'statistical'], true)) {
+        // Section 3: Concern Types Breakdown
+        fputcsv($out, ['--- CONCERN TYPE BREAKDOWN ---']);
+        fputcsv($out, ['Concern Category', 'Total Cases', 'Share (%)']);
+        foreach ($byType as $bt) {
+            $pct = $totalCases > 0 ? round(($bt['cnt'] / $totalCases) * 100, 1) : 0;
+            fputcsv($out, [formatLabel($bt['concern_type']), $bt['cnt'], $pct . '%']);
+        }
+        fputcsv($out, []);
+
+        // Section 4: Grade Level Breakdown
+        fputcsv($out, ['--- GRADE LEVEL DISTRIBUTION ---']);
+        fputcsv($out, ['Grade Level', 'Total Cases', 'Share (%)']);
+        foreach ($byGrade as $bg) {
+            $pct = $totalCases > 0 ? round(($bg['cnt'] / $totalCases) * 100, 1) : 0;
+            fputcsv($out, [$bg['grade_level'], $bg['cnt'], $pct . '%']);
+        }
+        fputcsv($out, []);
     }
-    fputcsv($out, []);
 
-    // Section 5: Case Records Log
-    if ($incCases && !empty($caseRows)) {
-        fputcsv($out, ['--- DETAILED INCIDENT & CASE RECORDS ---']);
-        fputcsv($out, ['Case ID', 'Submitted Date', 'Student Name', 'LRN', 'Grade & Section', 'Concern Type', 'Priority', 'Status', 'Updated / Resolved Date']);
+    // Section 5: Case Records Log (Summary vs Narrative/Recommended Actions)
+    if ($reportType !== 'statistical' && $incCases && !empty($caseRows)) {
+        $isExpanded = in_array($reportType, ['blotter_narrative', 'recommended_actions'], true);
+        fputcsv($out, [$isExpanded ? '--- BLOTTER NARRATIVES & RECOMMENDED ACTIONS (CASES) ---' : '--- DETAILED INCIDENT & CASE RECORDS ---']);
+        $caseHeader = ['Case ID', 'Submitted Date', 'Student Name', 'LRN', 'Grade & Section', 'Concern Type', 'Priority', 'Status'];
+        if ($isExpanded) {
+            $caseHeader = array_merge($caseHeader, ['Subject', 'Narrative Statement / Incident', 'AI Summary', 'Witnesses', 'Guidance Reach', 'Resolution & Sanctions', 'Recommended Actions']);
+        } else {
+            $caseHeader[] = 'Updated / Resolved Date';
+        }
+        fputcsv($out, $caseHeader);
         foreach ($caseRows as $c) {
-            $fullName = trim(($c['first_name'] ?? '') . ' ' . ($c['last_name'] ?? ''));
-            $studentDisplay = $c['is_anonymous'] ? 'Anonymous Student' : ($fullName !== '' ? $fullName : 'Student #' . $c['id']);
-            $lrnDisplay = $c['is_anonymous'] ? 'Confidential' : (!empty($c['id_number']) ? $csvText($c['id_number']) : '—');
-            $secDisplay = $c['is_anonymous'] ? 'Confidential' : ($c['grade_section'] ?: '—');
-            fputcsv($out, [
+            $rowOut = [
                 $c['case_number'],
                 $csvDate($c['submitted_at']),
-                $studentDisplay,
-                $lrnDisplay,
-                $secDisplay,
+                $c['student_name'],
+                (!empty($c['is_anonymous']) || $c['lrn_display'] === '—') ? $c['lrn_display'] : $csvText($c['lrn_display']),
+                $c['student_display_grade'],
                 formatLabel($c['concern_type']),
                 ucfirst($c['priority']),
                 formatLabel($c['status']),
-                $csvDate($c['updated_at'] ?? '')
-            ]);
+            ];
+            if ($isExpanded) {
+                $resAndSanctions = trim(($c['resolution'] ?? '') . (!empty($c['sanctions']) ? ' [Sanction: ' . $c['sanctions'] . ']' : ''));
+                $rowOut = array_merge($rowOut, [
+                    $csvProse($c['subject'] ?? ''),
+                    $csvProse($c['description'] ?? ''),
+                    $csvProse($c['ai_summary'] ?? ''),
+                    $csvProse($c['witnesses'] ?? ''),
+                    $c['reach_label'],
+                    $csvProse($resAndSanctions),
+                    $csvProse($c['recommended_actions_text'] ?? ''),
+                ]);
+            } else {
+                $rowOut[] = $csvDate($c['updated_at'] ?? '');
+            }
+            fputcsv($out, $rowOut);
         }
         fputcsv($out, []);
     }
 
     // Section 6: Teacher Referrals Log
-    if ($incRefs && !empty($referralRows)) {
-        fputcsv($out, ['--- TEACHER REFERRALS LOG ---']);
-        fputcsv($out, ['Referral ID', 'Submitted Date', 'Student Name', 'Grade & Section', 'Referring Teacher', 'Concern Type', 'Urgency', 'Status']);
+    if ($reportType !== 'statistical' && $incRefs && !empty($referralRows)) {
+        $isExpanded = in_array($reportType, ['blotter_narrative', 'recommended_actions'], true);
+        fputcsv($out, [$isExpanded ? '--- BLOTTER NARRATIVES & RECOMMENDED ACTIONS (REFERRALS) ---' : '--- TEACHER REFERRALS LOG ---']);
+        $refHeader = ['Referral ID', 'Submitted Date', 'Student Name', 'Grade & Section', 'Referring Teacher', 'Concern Type', 'Urgency', 'Status'];
+        if ($isExpanded) {
+            $refHeader = array_merge($refHeader, ['Teacher Observations', 'AI Summary', 'Guidance Reach', 'Recommended Actions']);
+        }
+        fputcsv($out, $refHeader);
         foreach ($referralRows as $r) {
-            fputcsv($out, [
+            $refOut = [
                 $r['ref_number'],
                 $csvDate($r['submitted_at']),
                 $r['student_name'],
@@ -298,7 +457,16 @@ if ($format === 'csv') {
                 formatLabel($r['concern_type']),
                 ucfirst($r['urgency']),
                 formatLabel($r['status'])
-            ]);
+            ];
+            if ($isExpanded) {
+                $refOut = array_merge($refOut, [
+                    $csvProse($r['observations'] ?? ''),
+                    $csvProse($r['ai_summary'] ?? ''),
+                    $r['reach_label'],
+                    $csvProse($r['recommended_actions_text'] ?? ''),
+                ]);
+            }
+            fputcsv($out, $refOut);
         }
     }
 
@@ -620,6 +788,107 @@ $counselorName = $user['first_name'] . ' ' . $user['last_name'];
     body.pdf-exporting .rep-table { page-break-inside: auto; }
     body.pdf-exporting .rep-table tr { page-break-inside: avoid; break-inside: avoid; }
 
+    /* Blotter Narrative Card Styling */
+    .blotter-card {
+      border: 1.5px solid #cbd5e1;
+      border-top: 4px solid var(--maroon);
+      border-radius: 8px;
+      margin-bottom: 20px;
+      background: #ffffff;
+      page-break-inside: avoid;
+      break-inside: avoid;
+      overflow: hidden;
+    }
+    .blotter-head {
+      background: #fff5f5;
+      border-bottom: 1px solid #fecaca;
+      padding: 10px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .blotter-id {
+      font-size: 13.5px;
+      font-weight: 900;
+      color: var(--maroon);
+      letter-spacing: 0.4px;
+    }
+    .blotter-body { padding: 14px 16px; }
+    .blotter-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+      font-size: 11.5px;
+    }
+    .blotter-meta-cell {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 9px;
+    }
+    .blotter-meta-lbl {
+      font-size: 9.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--text-3);
+      margin-bottom: 2px;
+    }
+    .blotter-block {
+      margin-top: 10px;
+      border: 1px solid var(--border);
+      border-left: 3.5px solid #475569;
+      border-radius: 6px;
+      padding: 9px 12px;
+      background: #ffffff;
+    }
+    .blotter-block-title {
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #334155;
+      margin-bottom: 4px;
+    }
+    .blotter-block-text {
+      font-size: 12px;
+      line-height: 1.55;
+      color: #0f172a;
+      white-space: pre-wrap;
+    }
+    .blotter-actions-box {
+      margin-top: 10px;
+      border: 1px solid #bfdbfe;
+      border-left: 4px solid #1d4ed8;
+      background: #eff6ff;
+      border-radius: 6px;
+      padding: 10px 12px;
+    }
+    .blotter-actions-title {
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #1e40af;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 5px;
+    }
+    .blotter-reach-pill {
+      font-size: 9.5px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1px solid #93c5fd;
+      color: #1d4ed8;
+      font-weight: 800;
+    }
+    body.pdf-exporting .blotter-meta-grid { grid-template-columns: repeat(2, 1fr); }
+
     @media print {
       body {
         padding: 0;
@@ -662,7 +931,7 @@ $counselorName = $user['first_name'] . ' ' . $user['last_name'];
       <button type="button" class="btn-action btn-close" onclick="window.close()"><i class="fas fa-arrow-left"></i> Back to System</button>
     </div>
     <div style="display:flex;gap:10px;flex-wrap:wrap">
-      <a href="export_analytics.php?format=csv&range=<?= urlencode($range) ?>&date_from=<?= urlencode($dateFrom) ?>&date_to=<?= urlencode($dateTo) ?>&include_cases=<?= $incCases ?>&include_referrals=<?= $incRefs ?>" class="btn-action btn-csv">
+      <a href="export_analytics.php?format=csv&report_type=<?= urlencode($reportType) ?>&status_filter=<?= urlencode($statusFilter) ?>&range=<?= urlencode($range) ?>&date_from=<?= urlencode($dateFrom) ?>&date_to=<?= urlencode($dateTo) ?>&include_cases=<?= $incCases ?>&include_referrals=<?= $incRefs ?>" class="btn-action btn-csv">
         <i class="fas fa-file-csv"></i> Download CSV / Excel
       </a>
       <button type="button" class="btn-action btn-pdf" id="btnSavePdf" onclick="downloadReportPdf()">
@@ -691,8 +960,9 @@ $counselorName = $user['first_name'] . ' ' . $user['last_name'];
 
     <!-- Title Block -->
     <div class="rep-title-block">
-      <h1 class="rep-title">Guidance Analytics &amp; Incident Case Summary Report</h1>
+      <h1 class="rep-title"><?= htmlspecialchars($reportTitleText) ?></h1>
       <div class="rep-meta">
+        <div><strong>Format:</strong> <?= htmlspecialchars(formatLabel($reportType)) ?></div>
         <div><strong>Period Covered:</strong> <?= htmlspecialchars($rangeLabel) ?></div>
         <div><strong>Date Generated:</strong> <?= date('F d, Y h:i A') ?></div>
         <div><strong>Counselor:</strong> <?= htmlspecialchars($counselorName) ?></div>
@@ -719,6 +989,7 @@ $counselorName = $user['first_name'] . ' ' . $user['last_name'];
       </div>
     </div>
 
+    <?php if (in_array($reportType, ['summary', 'statistical'], true)): ?>
     <!-- Tables: Concern Types & Grade Levels -->
     <div class="two-col">
       <div>
@@ -773,7 +1044,38 @@ $counselorName = $user['first_name'] . ' ' . $user['last_name'];
         </table>
       </div>
     </div>
+    <?php endif; ?>
 
+    <?php if ($reportType === 'statistical'): ?>
+    <!-- Additional Statistical Breakdown Tables (Severity & Status + Referral Count) -->
+    <div class="two-col">
+      <div>
+        <div class="sec-head"><i class="fas fa-signal"></i> Case Priority / Severity Breakdown</div>
+        <table class="rep-table">
+          <thead><tr><th>Priority</th><th style="width:60px;text-align:center">Count</th><th style="width:65px;text-align:right">Share</th></tr></thead>
+          <tbody>
+            <tr><td><strong>High Priority</strong></td><td style="text-align:center"><?= $highPrioCases ?></td><td style="text-align:right"><?= $totalCases > 0 ? round(($highPrioCases/$totalCases)*100,1) : 0 ?>%</td></tr>
+            <tr><td><strong>Medium Priority</strong></td><td style="text-align:center"><?= $medPrioCases ?></td><td style="text-align:right"><?= $totalCases > 0 ? round(($medPrioCases/$totalCases)*100,1) : 0 ?>%</td></tr>
+            <tr><td><strong>Low Priority</strong></td><td style="text-align:center"><?= $lowPrioCases ?></td><td style="text-align:right"><?= $totalCases > 0 ? round(($lowPrioCases/$totalCases)*100,1) : 0 ?>%</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <div class="sec-head"><i class="fas fa-tasks"></i> Case Status &amp; Referral Summary</div>
+        <table class="rep-table">
+          <thead><tr><th>Status / Metric</th><th style="width:60px;text-align:center">Count</th><th style="width:65px;text-align:right">Share</th></tr></thead>
+          <tbody>
+            <?php foreach ($byStatus as $bs): $pct = $totalCases > 0 ? round(($bs['cnt'] / $totalCases) * 100, 1) : 0; ?>
+              <tr><td><strong><?= htmlspecialchars(formatLabel($bs['status'])) ?></strong></td><td style="text-align:center"><?= $bs['cnt'] ?></td><td style="text-align:right"><?= $pct ?>%</td></tr>
+            <?php endforeach; ?>
+            <tr><td><strong>Teacher Referrals (In Period)</strong></td><td style="text-align:center"><?= $totalReferrals ?></td><td style="text-align:right">—</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <?php endif; ?>
+
+    <?php if ($reportType === 'summary'): ?>
     <!-- Case Records Table -->
     <?php if ($incCases): ?>
       <div class="sec-head"><i class="fas fa-clipboard-list"></i> Incident Cases Log (<?= count($caseRows) ?> Records)</div>
@@ -793,9 +1095,8 @@ $counselorName = $user['first_name'] . ' ' . $user['last_name'];
           <?php if (empty($caseRows)): ?>
             <tr><td colspan="7" style="text-align:center;color:var(--text-3);padding:14px">No case records found in selected date range.</td></tr>
           <?php else: foreach ($caseRows as $c): 
-            $fullName = trim(($c['first_name'] ?? '') . ' ' . ($c['last_name'] ?? ''));
-            $studentDisplay = $c['is_anonymous'] ? '<em>Anonymous Student</em>' : htmlspecialchars($fullName !== '' ? $fullName : 'Student #' . $c['id']);
-            $secDisplay = $c['is_anonymous'] ? '<span style="color:var(--text-3)">Confidential</span>' : htmlspecialchars($c['grade_section'] ?: '—');
+            $studentDisplay = $c['is_anonymous'] ? '<em>Anonymous Student</em>' : htmlspecialchars($c['student_name']);
+            $secDisplay = $c['is_anonymous'] ? '<span style="color:var(--text-3)">Confidential</span>' : htmlspecialchars($c['student_display_grade']);
             $prioClass = 'badge-' . strtolower($c['priority']);
             $statClass = 'badge-' . strtolower($c['status']);
           ?>
@@ -848,6 +1149,162 @@ $counselorName = $user['first_name'] . ' ' . $user['last_name'];
         </tbody>
       </table>
     <?php endif; ?>
+    <?php endif; ?>
+
+    <?php if ($reportType === 'blotter_narrative'): ?>
+      <?php if ($incCases): ?>
+        <div class="sec-head"><i class="fas fa-book-open"></i> Individual Case Blotter &amp; Narrative Reports (<?= count($caseRows) ?> Entries)</div>
+        <?php if (empty($caseRows)): ?>
+          <div style="padding:16px;text-align:center;color:var(--text-3);border:1px solid var(--border);border-radius:8px">No student case records matched the selected filters.</div>
+        <?php else: foreach ($caseRows as $c):
+          $prioClass = 'badge-' . strtolower($c['priority']);
+          $statClass = 'badge-' . strtolower($c['status']);
+          $filedDate = date('M d, Y h:i A', strtotime($c['submitted_at']));
+          $incDateDisp = !empty($c['incident_date']) ? date('M d, Y', strtotime($c['incident_date'])) : 'Not specified';
+        ?>
+          <div class="blotter-card">
+            <div class="blotter-head">
+              <div class="blotter-id"><i class="fas fa-file-signature"></i> BLOTTER ENTRY: #<?= htmlspecialchars($c['case_number']) ?> &mdash; <?= htmlspecialchars($c['subject'] ?: formatLabel($c['concern_type'])) ?></div>
+              <div style="display:flex;gap:6px;align-items:center">
+                <span class="badge <?= $prioClass ?>"><?= ucfirst($c['priority']) ?> Priority</span>
+                <span class="badge <?= $statClass ?>"><?= htmlspecialchars(formatLabel($c['status'])) ?></span>
+              </div>
+            </div>
+            <div class="blotter-body">
+              <div class="blotter-meta-grid">
+                <div class="blotter-meta-cell"><div class="blotter-meta-lbl">Reporting / Involved Student</div><strong><?= htmlspecialchars($c['student_name']) ?></strong><?= !empty($c['is_peer_report']) && !empty($c['reported_student_name']) ? ' (Re: ' . htmlspecialchars($c['reported_student_name']) . ')' : '' ?></div>
+                <div class="blotter-meta-cell"><div class="blotter-meta-lbl">Grade &amp; Section / LRN</div><strong><?= htmlspecialchars($c['student_display_grade']) ?></strong> &bull; LRN: <?= htmlspecialchars($c['lrn_display']) ?></div>
+                <div class="blotter-meta-cell"><div class="blotter-meta-lbl">Category &amp; Counselor</div><strong><?= htmlspecialchars(formatLabel($c['concern_type'])) ?></strong> &bull; <?= htmlspecialchars($c['assigned_counselor'] ?: 'Unassigned') ?></div>
+                <div class="blotter-meta-cell"><div class="blotter-meta-lbl">Date &amp; Time Reported</div><?= htmlspecialchars($filedDate) ?></div>
+                <div class="blotter-meta-cell"><div class="blotter-meta-lbl">Date of Incident</div><?= htmlspecialchars($incDateDisp) ?></div>
+                <div class="blotter-meta-cell"><div class="blotter-meta-lbl">Witnesses / Preferred Contact</div><?= htmlspecialchars($c['witnesses'] ?: 'None declared') ?> &bull; <?= htmlspecialchars(formatLabel($c['preferred_contact'] ?: 'in_person')) ?></div>
+              </div>
+
+              <div class="blotter-block">
+                <div class="blotter-block-title"><i class="fas fa-align-left"></i> Narrative Statement / Blotter Account</div>
+                <div class="blotter-block-text"><?= htmlspecialchars($c['description'] ?: 'No narrative statement recorded.') ?></div>
+              </div>
+
+              <?php if (!empty($c['ai_summary']) || !empty($c['notes_log_summary'])): ?>
+              <div class="blotter-block" style="border-left-color:#64748b;background:#f8fafc">
+                <div class="blotter-block-title"><i class="fas fa-clipboard-check"></i> Intake Summary &amp; Counselor Action Log</div>
+                <div class="blotter-block-text"><?= htmlspecialchars(trim(($c['ai_summary'] ? "AI Intake Summary: " . $c['ai_summary'] : '') . ($c['notes_log_summary'] ? "\n\nCounselor Notes:\n" . $c['notes_log_summary'] : ''))) ?></div>
+              </div>
+              <?php endif; ?>
+
+              <?php if (!empty($c['resolution']) || !empty($c['sanctions'])): ?>
+              <div class="blotter-block" style="border-left-color:#15803d;background:#f0fdf4">
+                <div class="blotter-block-title" style="color:#166534"><i class="fas fa-gavel"></i> Disposition / Resolution &amp; Sanctions</div>
+                <div class="blotter-block-text"><?= htmlspecialchars(trim(($c['resolution'] ?? '') . (!empty($c['sanctions']) ? "\nSanction / Rule Measure: " . $c['sanctions'] : ''))) ?></div>
+              </div>
+              <?php endif; ?>
+
+              <div class="blotter-actions-box">
+                <div class="blotter-actions-title">
+                  <span><i class="fas fa-lightbulb"></i> Recommended Actions &amp; Next Steps</span>
+                  <span class="blotter-reach-pill"><?= htmlspecialchars($c['reach_label']) ?></span>
+                </div>
+                <div class="blotter-block-text" style="color:#1e3a8a"><?= htmlspecialchars($c['recommended_actions_text']) ?></div>
+              </div>
+            </div>
+          </div>
+        <?php endforeach; endif; ?>
+      <?php endif; ?>
+
+      <?php if ($incRefs && !empty($referralRows)): ?>
+        <div class="sec-head"><i class="fas fa-chalkboard-teacher"></i> Teacher Referral Blotter Narratives (<?= count($referralRows) ?> Entries)</div>
+        <?php foreach ($referralRows as $r):
+          $urgClass = 'badge-' . strtolower($r['urgency']);
+          $statClass = 'badge-' . strtolower($r['status']);
+        ?>
+          <div class="blotter-card">
+            <div class="blotter-head">
+              <div class="blotter-id"><i class="fas fa-file-signature"></i> REFERRAL BLOTTER: #<?= htmlspecialchars($r['ref_number']) ?> &mdash; <?= htmlspecialchars($r['student_name']) ?></div>
+              <div style="display:flex;gap:6px;align-items:center">
+                <span class="badge <?= $urgClass ?>"><?= ucfirst($r['urgency']) ?> Urgency</span>
+                <span class="badge <?= $statClass ?>"><?= htmlspecialchars(formatLabel($r['status'])) ?></span>
+              </div>
+            </div>
+            <div class="blotter-body">
+              <div class="blotter-meta-grid">
+                <div class="blotter-meta-cell"><div class="blotter-meta-lbl">Referred Student</div><strong><?= htmlspecialchars($r['student_name']) ?></strong> (<?= htmlspecialchars($r['grade_section']) ?>)</div>
+                <div class="blotter-meta-cell"><div class="blotter-meta-lbl">Referring Teacher</div><strong><?= htmlspecialchars($r['teacher_name'] ?: 'Faculty') ?></strong></div>
+                <div class="blotter-meta-cell"><div class="blotter-meta-lbl">Concern Category / Date</div><strong><?= htmlspecialchars(formatLabel($r['concern_type'])) ?></strong> &bull; <?= date('M d, Y', strtotime($r['submitted_at'])) ?></div>
+              </div>
+              <div class="blotter-block">
+                <div class="blotter-block-title"><i class="fas fa-align-left"></i> Teacher's Observations Narrative</div>
+                <div class="blotter-block-text"><?= htmlspecialchars($r['observations'] ?: 'No observations recorded.') ?></div>
+              </div>
+              <?php if (!empty($r['ai_summary']) || !empty($r['session_notes'])): ?>
+              <div class="blotter-block" style="border-left-color:#64748b;background:#f8fafc">
+                <div class="blotter-block-title"><i class="fas fa-notes-medical"></i> Summary &amp; Counseling Notes</div>
+                <div class="blotter-block-text"><?= htmlspecialchars(trim(($r['ai_summary'] ? "AI Summary: " . $r['ai_summary'] : '') . (!empty($r['session_notes']) ? "\n\nCounseling Notes:\n" . $r['session_notes'] : ''))) ?></div>
+              </div>
+              <?php endif; ?>
+              <div class="blotter-actions-box">
+                <div class="blotter-actions-title">
+                  <span><i class="fas fa-lightbulb"></i> Recommended Actions &amp; Interventions</span>
+                  <span class="blotter-reach-pill"><?= htmlspecialchars($r['reach_label']) ?></span>
+                </div>
+                <div class="blotter-block-text" style="color:#1e3a8a"><?= htmlspecialchars($r['recommended_actions_text']) ?></div>
+              </div>
+            </div>
+          </div>
+        <?php endforeach; ?>
+      <?php endif; ?>
+    <?php endif; ?>
+
+    <?php if ($reportType === 'recommended_actions'): ?>
+      <?php if ($incCases): ?>
+        <div class="sec-head"><i class="fas fa-list-check"></i> Recommended Actions &amp; Intervention Plan (Cases — <?= count($caseRows) ?>)</div>
+        <table class="rep-table">
+          <thead>
+            <tr>
+              <th style="width:68px">Case #</th>
+              <th style="width:120px">Student &amp; Grade</th>
+              <th style="width:105px">Reach Scope &amp; Counselor</th>
+              <th>Incident Summary &amp; Recommended Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <?php if (empty($caseRows)): ?>
+              <tr><td colspan="4" style="text-align:center;color:var(--text-3);padding:14px">No case records found in selected range.</td></tr>
+            <?php else: foreach ($caseRows as $c): ?>
+              <tr>
+                <td><strong>#<?= htmlspecialchars($c['case_number']) ?></strong><br><span class="badge badge-<?= strtolower($c['priority']) ?>" style="margin-top:3px"><?= ucfirst($c['priority']) ?></span></td>
+                <td><strong><?= htmlspecialchars($c['student_name']) ?></strong><br><span style="font-size:10.5px;color:var(--text-3)"><?= htmlspecialchars($c['student_display_grade']) ?></span></td>
+                <td><strong><?= htmlspecialchars($c['reach_label']) ?></strong><br><span style="font-size:10.5px;color:var(--text-2)"><?= htmlspecialchars($c['assigned_counselor'] ?: 'Unassigned') ?></span></td>
+                <td style="white-space:pre-wrap;line-height:1.45"><strong><?= htmlspecialchars($c['subject'] ?: formatLabel($c['concern_type'])) ?>:</strong> <?= htmlspecialchars($c['ai_summary'] ?: mb_substr((string)$c['description'], 0, 140)) . "\n\n" ?><strong>Recommended Actions:</strong><?= "\n" . htmlspecialchars($c['recommended_actions_text']) ?></td>
+              </tr>
+            <?php endforeach; endif; ?>
+          </tbody>
+        </table>
+      <?php endif; ?>
+
+      <?php if ($incRefs && !empty($referralRows)): ?>
+        <div class="sec-head"><i class="fas fa-chalkboard-teacher"></i> Recommended Actions for Teacher Referrals (<?= count($referralRows) ?>)</div>
+        <table class="rep-table">
+          <thead>
+            <tr>
+              <th style="width:68px">Ref #</th>
+              <th style="width:120px">Student &amp; Teacher</th>
+              <th style="width:105px">Reach &amp; Status</th>
+              <th>Observation Summary &amp; Recommended Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <?php foreach ($referralRows as $r): ?>
+              <tr>
+                <td><strong>#<?= htmlspecialchars($r['ref_number']) ?></strong><br><span class="badge badge-<?= strtolower($r['urgency']) ?>" style="margin-top:3px"><?= ucfirst($r['urgency']) ?></span></td>
+                <td><strong><?= htmlspecialchars($r['student_name']) ?></strong><br><span style="font-size:10.5px;color:var(--text-3)">Ref by: <?= htmlspecialchars($r['teacher_name'] ?: 'Faculty') ?></span></td>
+                <td><strong><?= htmlspecialchars($r['reach_label']) ?></strong><br><span style="font-size:10.5px;color:var(--text-2)"><?= htmlspecialchars(formatLabel($r['status'])) ?></span></td>
+                <td style="white-space:pre-wrap;line-height:1.45"><strong><?= htmlspecialchars(formatLabel($r['concern_type'])) ?>:</strong> <?= htmlspecialchars($r['ai_summary'] ?: mb_substr((string)$r['observations'], 0, 140)) . "\n\n" ?><strong>Recommended Actions:</strong><?= "\n" . htmlspecialchars($r['recommended_actions_text']) ?></td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      <?php endif; ?>
+    <?php endif; ?>
 
     <!-- Formal DepEd Sign-off Block -->
     <div class="sign-block">
@@ -875,7 +1332,7 @@ $counselorName = $user['first_name'] . ' ' . $user['last_name'];
 
       document.body.classList.add('pdf-exporting');
       var element = document.getElementById('reportSheet');
-      var filename = 'GNHS_Guidance_Analytics_Report_' + new Date().toISOString().slice(0, 10) + '.pdf';
+      var filename = <?= json_encode('GNHS_' . str_replace([' ', '-', '/'], '_', ucwords(str_replace('_', ' ', $reportType))) . '_') ?> + new Date().toISOString().slice(0, 10) + '.pdf';
 
       var opt = {
         margin:      [12, 12, 16, 12],

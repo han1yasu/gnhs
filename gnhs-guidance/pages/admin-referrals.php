@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/layout.php';
+require_once __DIR__ . '/../includes/reach_analyzer.php';
 $user = requireLogin('admin');
 $db   = getDB();
 ensureExternalReferralsTable($db);
@@ -84,6 +85,18 @@ foreach ($refs as $r) {
     } elseif (($r['guidance_scope'] ?? '') === 'within_reach') {
         $reopenBadge .= " <span class='badge-witness' style='background:#dcfce7;color:#15803d;border-color:#86efac;margin-left:4px' title='Evaluated Within Guidance Reach'><i class='fas fa-check-circle'></i> Within Reach</span>";
     }
+    $extArr = !empty($r['ext_destination']) ? [
+        'destination'     => $r['ext_destination'],
+        'status'          => $r['ext_status'],
+        'referral_reason' => $r['ext_reason'],
+        'recipient_name'  => $r['ext_recipient'],
+        'referral_date'   => $r['ext_date'],
+        'guidance_remarks'=> $r['ext_remarks'],
+        'followup_notes'  => $r['ext_followup'],
+        'outcome'         => $r['ext_outcome'],
+    ] : null;
+    $recInfo = deriveRecommendedActions($r, 'referral', $extArr);
+
     $refData  = json_encode([
         'id'           => (int)$r['id'],
         'ref_number'   => $r['ref_number'],
@@ -93,16 +106,7 @@ foreach ($refs as $r) {
         'urgency'      => $r['urgency'],
         'status'       => $r['status'],
         'guidance_scope'=> $r['guidance_scope'] ?? '',
-        'external_referral' => !empty($r['ext_destination']) ? [
-            'destination'     => $r['ext_destination'],
-            'status'          => $r['ext_status'],
-            'referral_reason' => $r['ext_reason'],
-            'recipient_name'  => $r['ext_recipient'],
-            'referral_date'   => $r['ext_date'],
-            'guidance_remarks'=> $r['ext_remarks'],
-            'followup_notes'  => $r['ext_followup'],
-            'outcome'         => $r['ext_outcome'],
-        ] : null,
+        'external_referral' => $extArr,
         'observations' => $r['observations'],
         'ai_summary'   => $r['ai_summary'] ?? null,
         'reopen_reason'=> $r['reopen_reason'] ?? null,
@@ -116,6 +120,8 @@ foreach ($refs as $r) {
         'location'     => $r['location'] ?? null,
         'meeting_link' => $r['meeting_link'] ?? null,
         'session_status' => $r['session_status'] ?? null,
+        'recommended_actions' => $recInfo['text'],
+        'reach_label'         => $recInfo['reach_label'],
     ], JSON_HEX_QUOT | JSON_HEX_APOS);
 
     $searchTokens = [
@@ -516,8 +522,11 @@ function openRefModal(btn) {
           <button type="button" class="btn-sm-outline" style="width:100%;border-color:#16a34a;color:#16a34a;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;font-weight:700;" onclick="archiveReferralDirect(${ref.id})">
             <i class="fas fa-check-circle"></i> Mark Resolved & Archive
           </button>
-          <button type="button" class="btn-sm-outline" style="width:100%;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;" onclick="printActiveRefPdf()">
+          <button type="button" class="btn-sm-outline" style="width:100%;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;" onclick="printActiveRefPdf(\'standard\')">
             <i class="fas fa-file-pdf"></i> Save as PDF / Print Slip
+          </button>
+          <button type="button" class="btn-sm-outline" style="width:100%;border-color:#1d4ed8;color:#1d4ed8;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;" onclick="printActiveRefPdf(\'blotter\')">
+            <i class="fas fa-book-open"></i> Blotter Narrative Report (PDF)
           </button>
         </div>
       </div>
@@ -687,15 +696,17 @@ async function submitScheduleReferral() {
   }
 }
 
-function printActiveRefPdf() {
+function printActiveRefPdf(mode = "standard") {
   const ref = window._activeRefCurrent;
   if (!ref || typeof window.openPrintableGuidancePdfReport !== "function") return;
+  const isBlotter = (mode === "blotter");
   const typeLabel = (ref.concern_type || "").replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase());
   const initiatorRole = ref.teacher_email ? ("Referring Teacher (" + ref.teacher_email + ")") : "Referring Faculty / Teacher";
   window.openPrintableGuidancePdfReport({
-    pdfFileName: "GNHS_Referral_" + (ref.ref_number || ref.id),
+    format: isBlotter ? "blotter" : "standard",
+    pdfFileName: (isBlotter ? "GNHS_Blotter_Referral_" : "GNHS_Referral_") + (ref.ref_number || ref.id),
     refNumber: ref.ref_number || "",
-    docTitle: "Official Student Guidance Referral Slip",
+    docTitle: isBlotter ? "Guidance Referral Blotter & Individual Narrative Report" : "Official Student Guidance Referral Slip",
     docSubtitle: "Guinayang National High School Guidance Office Documentation",
     submittedAt: ref.submitted_at || "—",
     resolvedAt: "Pending / Ongoing Guidance Action",
@@ -709,9 +720,15 @@ function printActiveRefPdf() {
       { label: "Referring Teacher", value: ref.teacher_name || "—" },
       { label: "Counselor on Duty", value: window.currentUserName || "Guidance Officer" }
     ],
-    sections: [
+    sections: isBlotter ? [
+      { title: "Narrative Observations / Reason for Referral", body: ref.observations || "", accentColor: "#550000", borderColor: "#e5e7eb", bgColor: "#ffffff" },
+      { title: "AI Referral Intake Summary", body: ref.ai_summary || "", accentColor: "#2563eb", borderColor: "#bfdbfe", bgColor: "#eff6ff" },
+      { title: "Recommended Actions & Guidance Steps", body: ref.recommended_actions || "Schedule initial counseling intake and notify advisory/parent as appropriate.", badge: ref.reach_label || "", accentColor: "#1d4ed8", borderColor: "#93c5fd", bgColor: "#eff6ff" },
+      { title: "Counselor Reopen Reason", body: ref.reopen_reason || "", accentColor: "#7e22ce", borderColor: "#d8b4fe", bgColor: "#fdf4ff" }
+    ] : [
       { title: "AI Referral Intake Summary", body: ref.ai_summary || "", accentColor: "#2563eb", borderColor: "#bfdbfe", bgColor: "#eff6ff" },
       { title: "Teacher\x27s Observations / Reason for Referral", body: ref.observations || "", accentColor: "#550000", borderColor: "#e5e7eb", bgColor: "#f9fafb" },
+      { title: "Recommended Guidance Actions", body: ref.recommended_actions || "", badge: ref.reach_label || "", accentColor: "#1d4ed8", borderColor: "#bfdbfe", bgColor: "#f8fafc" },
       { title: "Counselor Reopen Reason", body: ref.reopen_reason || "", accentColor: "#7e22ce", borderColor: "#d8b4fe", bgColor: "#fdf4ff" }
     ],
     signatures: {

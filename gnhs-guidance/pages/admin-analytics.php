@@ -705,21 +705,55 @@ canvas {
     </div>
 
     <form id="exportAnalyticsForm" onsubmit="event.preventDefault()">
-      <!-- Step 1: Coverage Period -->
-      <div class="form-group" style="margin-bottom:16px">
+      <!-- Report Type / Variation -->
+      <div class="form-group" style="margin-bottom:14px">
         <label style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-2);display:block;margin-bottom:8px">
-          <i class="fas fa-calendar-alt" style="color:var(--maroon);margin-right:4px"></i> Select Coverage Period
+          <i class="fas fa-layer-group" style="color:var(--maroon);margin-right:4px"></i> Report Format / Variation
         </label>
         <div class="select-wrap">
-          <i class="fas fa-clock"></i>
-          <select id="expRangeSelect" onchange="onExportRangeChange()" style="width:100%;padding:10px 14px 10px 38px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13.5px;font-weight:600">
-            <option value="timeline" selected>Sync with Current View (On Screen)</option>
-            <option value="this_month">This Month</option>
-            <option value="last_30_days">Last 30 Days</option>
-            <option value="last_6_months">Last 6 Months</option>
-            <option value="all_time">All Time</option>
-            <option value="custom">Custom Date Range (Specify Dates)</option>
+          <i class="fas fa-file-alt"></i>
+          <select id="expReportType" onchange="onExportReportTypeChange()" style="width:100%;padding:10px 14px 10px 38px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13.5px;font-weight:600">
+            <option value="summary" selected>Executive &amp; Statistical Summary (Standard Table)</option>
+            <option value="blotter_narrative">Individual Blotter Narrative Reports (with Recommended Actions)</option>
+            <option value="recommended_actions">Recommended Actions &amp; Guidance Interventions Register</option>
+            <option value="statistical">Statistical &amp; Trend Breakdown Only (Leadership Brief)</option>
           </select>
+        </div>
+        <div id="expReportTypeHint" style="font-size:11.5px;color:var(--text-3);margin-top:5px;line-height:1.4">
+          Includes executive KPIs, concern/grade breakdowns, and concise case &amp; referral log tables.
+        </div>
+      </div>
+
+      <!-- Coverage Period & Record Status Filter -->
+      <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:10px;margin-bottom:14px">
+        <div class="form-group" style="margin-bottom:0">
+          <label style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-2);display:block;margin-bottom:8px">
+            <i class="fas fa-calendar-alt" style="color:var(--maroon);margin-right:4px"></i> Coverage Period
+          </label>
+          <div class="select-wrap">
+            <i class="fas fa-clock"></i>
+            <select id="expRangeSelect" onchange="onExportRangeChange()" style="width:100%;padding:10px 14px 10px 38px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;font-weight:600">
+              <option value="timeline" selected>Sync with Current View</option>
+              <option value="this_month">This Month</option>
+              <option value="last_30_days">Last 30 Days</option>
+              <option value="last_6_months">Last 6 Months</option>
+              <option value="all_time">All Time</option>
+              <option value="custom">Custom Date Range</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group" style="margin-bottom:0">
+          <label style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-2);display:block;margin-bottom:8px">
+            <i class="fas fa-filter" style="color:var(--maroon);margin-right:4px"></i> Status Scope
+          </label>
+          <div class="select-wrap">
+            <i class="fas fa-tag"></i>
+            <select id="expStatusFilter" style="width:100%;padding:10px 14px 10px 38px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;font-weight:600">
+              <option value="all" selected>All Statuses</option>
+              <option value="active">Active Only (Pending / Ongoing)</option>
+              <option value="resolved">Resolved / Archived Only</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -1475,6 +1509,31 @@ function closeExportAnalyticsModal() {
   if (m) m.classList.add('hidden');
 }
 
+function onExportReportTypeChange() {
+  var rt = document.getElementById('expReportType')?.value || 'summary';
+  var hintEl = document.getElementById('expReportTypeHint');
+  var cChk = document.getElementById('expIncCases');
+  var rChk = document.getElementById('expIncRefs');
+  var hints = {
+    summary: 'Includes executive KPIs, concern/grade breakdowns, and concise case & referral log tables.',
+    blotter_narrative: 'Generates formal blotter-style individual incident narratives (parties, statements, counselor notes, AI summary, and recommended actions).',
+    recommended_actions: 'Lists actionable intervention plans, Guidance Reach evaluations (4A/4B), and recommended next steps per incident.',
+    statistical: 'Leadership-ready statistical & trend breakdown only (KPIs, severity, concern & grade tables without individual incident rows).'
+  };
+  if (hintEl) hintEl.textContent = hints[rt] || hints.summary;
+  var disableIndividual = (rt === 'statistical');
+  if (cChk) {
+    if (disableIndividual) cChk.checked = false;
+    else if (!cChk.checked && !rChk?.checked) cChk.checked = true;
+    cChk.disabled = disableIndividual;
+  }
+  if (rChk) {
+    if (disableIndividual) rChk.checked = false;
+    else if (!rChk.checked && rt === 'blotter_narrative') rChk.checked = true;
+    rChk.disabled = disableIndividual;
+  }
+}
+
 function onExportRangeChange() {
   var sel = document.getElementById('expRangeSelect');
   var row = document.getElementById('expCustomDateRow');
@@ -1484,6 +1543,8 @@ function onExportRangeChange() {
 }
 
 function triggerAnalyticsExport(format) {
+  var reportType = document.getElementById('expReportType')?.value || 'summary';
+  var statusFilter = document.getElementById('expStatusFilter')?.value || 'all';
   var rangeVal = document.getElementById('expRangeSelect').value;
   var dateFrom = '';
   var dateTo = '';
@@ -1524,6 +1585,8 @@ function triggerAnalyticsExport(format) {
   var actualFormat = (format === 'pdf') ? 'report' : format;
   var params = new URLSearchParams({
     format: actualFormat,
+    report_type: reportType,
+    status_filter: statusFilter,
     range: rangeVal,
     date_from: dateFrom,
     date_to: dateTo,

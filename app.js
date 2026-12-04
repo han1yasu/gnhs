@@ -1500,8 +1500,11 @@ function buildReviewModal(c, notes, session, externalRef = null) {
         <button class="btn-primary" id="saveCaseBtn" style="font-size:12.5px;padding:8px 14px" onclick="saveCase()"><i class="fas fa-save"></i> Save Status</button>
       </div>
       <div style="margin-top:8px;border-top:1px dashed var(--border);padding-top:8px;display:flex;flex-direction:column;gap:6px">
-        <button type="button" class="btn-sm-outline" style="width:100%;font-size:11.5px;padding:7px 10px;font-weight:700" onclick="printActiveReviewCasePdf()">
-          <i class="fas fa-file-pdf"></i> Save as PDF / Print Case Report
+        <button type="button" class="btn-sm-outline" style="width:100%;font-size:11.5px;padding:7px 10px;font-weight:700" onclick="printActiveReviewCasePdf('standard')">
+          <i class="fas fa-file-pdf"></i> Save as PDF / Print Case Slip
+        </button>
+        <button type="button" class="btn-sm-outline" style="width:100%;border-color:#1d4ed8;color:#1d4ed8;font-size:11.5px;padding:7px 10px;font-weight:700" onclick="printActiveReviewCasePdf('blotter')">
+          <i class="fas fa-book-open"></i> Blotter Narrative Report (PDF)
         </button>
         <button type="button" class="btn-sm-outline btn-action-soft-delete" style="width:100%;border-color:#dc2626;color:#dc2626;font-size:11.5px;padding:7px 10px;font-weight:700" onclick="softDeleteCaseModal(${c.id || _activeCaseId}, '${escapeHtml(c.case_number || '')}')">
           <i class="fas fa-box-archive"></i> Soft Delete (Preserve in Legal History)
@@ -1513,44 +1516,62 @@ function buildReviewModal(c, notes, session, externalRef = null) {
   loadCounselorWorkloadForCase(c.id || _activeCaseId, c.assigned_to);
 }
 
-function printActiveReviewCasePdf() {
+function printActiveReviewCasePdf(mode = 'standard') {
   const data = window._activeReviewCaseData;
   if (!data || !data.c || typeof window.openPrintableGuidancePdfReport !== 'function') return;
   const c = data.c;
   const notes = Array.isArray(data.notes) ? data.notes : [];
+  const isBlotter = (mode === 'blotter');
   const isAnon = (c.is_anonymous == 1 || c.is_anonymous === '1' || c.is_anonymous === true);
+  const isPeer = (c.is_peer_report == 1 || c.is_peer_report === '1' || c.is_peer_report === true);
   const submitterName = isAnon ? 'Confidential (Anonymous Report)' : (c.student_name || 'Student');
   const counselorName = c.resolved_by_name || c.assigned_counselor || (window.currentUserName || 'Guidance Counselor');
   const counselorRole = c.resolved_by_role || 'Guidance Counselor';
   const notesText = notes.map(n => `[${n.author_name || 'Counselor'}] ${n.content || ''}`).join('\n\n');
+  const recActionsBody = c.recommended_actions_text || c.guidance_recommendations || 'Schedule guidance counseling interview, assess support needs, and monitor student well-being.';
+
+  const metaItems = [
+    { label: isBlotter ? 'Complainant / Reporting Party' : 'Student', value: submitterName },
+    { label: 'Grade & Section', value: isAnon ? 'Confidential' : (c.grade_section || '—') },
+    ...(isPeer ? [{ label: 'Affected Student (Peer Report)', value: (c.reported_student_name || 'Specified Student') + (c.reported_student_grade ? ' (' + c.reported_student_grade + ')' : '') }] : []),
+    { label: 'Concern Type', value: (c.concern_type || '').replace(/_/g, ' ') },
+    { label: 'Current Status', value: String(c.status || 'pending').toUpperCase() },
+    { label: 'Priority', value: String(c.priority || 'medium').toUpperCase() },
+    ...(isBlotter ? [{ label: 'Date of Incident', value: c.incident_date || 'Not specified' }] : []),
+    { label: 'Date & Time Reported', value: c.submitted_at || '—' },
+    { label: 'Assigned Counselor', value: c.assigned_counselor || 'Unassigned' },
+    { label: 'AI Sentiment', value: c.sentiment_label ? (c.sentiment_label + ' (' + (c.sentiment_score || 0) + '%)') : '—' }
+  ];
+
+  const sectionsList = isBlotter ? [
+    { title: 'Narrative Statement / Incident Blotter Account', body: c.description || '', accentColor: '#550000', borderColor: '#e5e7eb', bgColor: '#ffffff' },
+    { title: 'AI Intake Summary & Triage Assessment', body: c.ai_summary || '', accentColor: '#2563eb', borderColor: '#bfdbfe', bgColor: '#eff6ff' },
+    { title: 'Witnesses Declared', body: c.witnesses || 'None declared', accentColor: '#475569', borderColor: '#cbd5e1', bgColor: '#f8fafc' },
+    { title: 'Counselor Notes & Action Log', body: notesText, accentColor: '#4b5563', borderColor: '#e5e7eb', bgColor: '#ffffff' },
+    { title: 'Official Disposition / Resolution & Sanctions', body: [c.resolution, c.sanctions ? ('Regulated School Rule Measure: ' + c.sanctions) : ''].filter(Boolean).join('\n\n'), accentColor: '#15803d', borderColor: '#86efac', bgColor: '#f0fdf4' },
+    { title: 'Recommended Actions & Next Steps', body: recActionsBody, badge: c.reach_label || '', accentColor: '#1d4ed8', borderColor: '#93c5fd', bgColor: '#eff6ff' },
+    { title: 'Counselor Reopen Reason', body: c.reopen_reason || '', accentColor: '#7e22ce', borderColor: '#d8b4fe', bgColor: '#fdf4ff' }
+  ] : [
+    { title: 'AI Intake Summary', body: c.ai_summary || '', accentColor: '#2563eb', borderColor: '#bfdbfe', bgColor: '#eff6ff' },
+    { title: 'Student Concern Description / Statement', body: c.description || '', accentColor: '#550000', borderColor: '#e5e7eb', bgColor: '#f9fafb' },
+    { title: 'Witnesses Mentioned', body: c.witnesses || '', accentColor: '#6b7280', borderColor: '#e5e7eb', bgColor: '#ffffff' },
+    { title: 'Counselor Reopen Reason', body: c.reopen_reason || '', accentColor: '#7e22ce', borderColor: '#d8b4fe', bgColor: '#fdf4ff' },
+    { title: 'Official Case Resolution', body: c.resolution || '', accentColor: '#15803d', borderColor: '#86efac', bgColor: '#f0fdf4' },
+    { title: 'Recommended Guidance Actions & Advice', body: c.guidance_recommendations || c.recommended_actions_text || '', badge: c.reach_label || '', accentColor: '#1d4ed8', borderColor: '#bfdbfe', bgColor: '#f8fafc' },
+    { title: 'Regulated School Rule Sanction / Action', body: c.sanctions || '', accentColor: '#b91c1c', borderColor: '#fecaca', bgColor: '#fef2f2' },
+    { title: 'Counselor Notes & Action Log', body: notesText, accentColor: '#4b5563', borderColor: '#e5e7eb', bgColor: '#ffffff' }
+  ];
 
   window.openPrintableGuidancePdfReport({
-    pdfFileName: 'GNHS_Case_' + (c.case_number || c.id),
+    format: isBlotter ? 'blotter' : 'standard',
+    pdfFileName: (isBlotter ? 'GNHS_Blotter_Case_' : 'GNHS_Case_') + (c.case_number || c.id),
     refNumber: c.case_number || '',
-    docTitle: 'Official Guidance Concern & Action Report',
+    docTitle: isBlotter ? 'Guidance Incident Blotter & Individual Narrative Report' : 'Official Guidance Concern & Action Report',
     docSubtitle: c.subject ? ('Subject: ' + c.subject) : 'Guinayang National High School Guidance Office Record',
     submittedAt: c.submitted_at || '—',
     resolvedAt: c.resolved_at || (c.status === 'resolved' ? (c.updated_at || '—') : 'Active Guidance Action'),
-    meta: [
-      { label: 'Student', value: submitterName },
-      { label: 'Grade & Section', value: isAnon ? 'Confidential' : (c.grade_section || '—') },
-      { label: 'Concern Type', value: (c.concern_type || '').replace(/_/g, ' ') },
-      { label: 'Current Status', value: String(c.status || 'pending').toUpperCase() },
-      { label: 'Priority', value: String(c.priority || 'medium').toUpperCase() },
-      { label: 'Submitted Date', value: c.submitted_at || '—' },
-      { label: 'Assigned Counselor', value: c.assigned_counselor || 'Unassigned' },
-      { label: 'AI Sentiment', value: c.sentiment_label ? (c.sentiment_label + ' (' + (c.sentiment_score || 0) + '%)') : '—' }
-    ],
-    sections: [
-      { title: 'AI Intake Summary', body: c.ai_summary || '', accentColor: '#2563eb', borderColor: '#bfdbfe', bgColor: '#eff6ff' },
-      { title: 'Student Concern Description / Statement', body: c.description || '', accentColor: '#550000', borderColor: '#e5e7eb', bgColor: '#f9fafb' },
-      { title: 'Witnesses Mentioned', body: c.witnesses || '', accentColor: '#6b7280', borderColor: '#e5e7eb', bgColor: '#ffffff' },
-      { title: 'Counselor Reopen Reason', body: c.reopen_reason || '', accentColor: '#7e22ce', borderColor: '#d8b4fe', bgColor: '#fdf4ff' },
-      { title: 'Official Case Resolution', body: c.resolution || '', accentColor: '#15803d', borderColor: '#86efac', bgColor: '#f0fdf4' },
-      { title: 'Guidance Recommendations & Advice', body: c.guidance_recommendations || '', accentColor: '#1d4ed8', borderColor: '#bfdbfe', bgColor: '#f8fafc' },
-      { title: 'Regulated School Rule Sanction / Action', body: c.sanctions || '', accentColor: '#b91c1c', borderColor: '#fecaca', bgColor: '#fef2f2' },
-      { title: 'Counselor Notes & Action Log', body: notesText, accentColor: '#4b5563', borderColor: '#e5e7eb', bgColor: '#ffffff' }
-    ],
+    meta: metaItems,
+    sections: sectionsList,
     signatures: {
       initiatorName: submitterName,
       initiatorRole: isAnon ? 'Anonymous Student Submission' : 'Reporting / Complainant Student',

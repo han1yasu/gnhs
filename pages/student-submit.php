@@ -196,7 +196,6 @@ $content = <<<HTML
           <select id="preferredContact">
             <option value="in_person">In Person</option>
             <option value="online">Online</option>
-            <option value="written">Written</option>
           </select>
         </div>
       </div>
@@ -914,8 +913,7 @@ const SUBMIT_I18N = {
     contactMethod: 'Preferred Contact Method',
     contactOpts: {
       in_person: 'In Person',
-      online: 'Online',
-      written: 'Written'
+      online: 'Online'
     },
     anonOpt: 'Submit anonymously (your name will not be attached)',
     cancelBtn: 'Cancel',
@@ -986,8 +984,7 @@ const SUBMIT_I18N = {
     contactMethod: 'Nais na Paraan ng Pakikipag-ugnayan',
     contactOpts: {
       in_person: 'Personal (Sa Opisina)',
-      online: 'Online Chat',
-      written: 'Nakasulat'
+      online: 'Online Chat'
     },
     anonOpt: 'Ipasa nang anonymous (hindi ilalagay ang iyong pangalan)',
     cancelBtn: 'Kanselahin',
@@ -1157,7 +1154,8 @@ function restoreConcernDraft() {
     document.getElementById('description')?.dispatchEvent(new Event('input'));
     setVal('witnesses', d.witnesses);
     if (document.getElementById('witnesses')) updateWitnessCount(document.getElementById('witnesses'));
-    setVal('preferredContact', d.preferredContact);
+    const allowedContacts = ['in_person', 'online'];
+    setVal('preferredContact', allowedContacts.includes(d.preferredContact) ? d.preferredContact : 'in_person');
     const anonEl = document.getElementById('isAnonymous');
     if (anonEl) anonEl.checked = !!d.isAnonymous;
     const st = document.getElementById('draftStatusText');

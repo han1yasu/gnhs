@@ -22,6 +22,7 @@ function loadEnvFile(string $path): void {
             continue;
         }
         $key = trim(substr($trimmed, 0, $pos));
+        $key = preg_replace('/^\xEF\xBB\xBF/', '', $key);
         $val = trim(substr($trimmed, $pos + 1));
         if (strlen($val) >= 2 && (
             ($val[0] === '"' && $val[strlen($val) - 1] === '"') ||

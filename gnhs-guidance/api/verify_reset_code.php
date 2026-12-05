@@ -46,6 +46,11 @@ try {
         'expires_at' => time() + 900 // 15 mins to set new password
     ];
 
+    // Ensure token column supports 48-char hex verification tokens under strict SQL modes
+    try {
+        $db->exec("ALTER TABLE password_resets MODIFY COLUMN token VARCHAR(128) NOT NULL");
+    } catch (Exception $e) {}
+
     // Update password_resets with this verified token
     $db->prepare("UPDATE password_resets SET token = ? WHERE LOWER(email) = ?")->execute([$resetToken, $email]);
 

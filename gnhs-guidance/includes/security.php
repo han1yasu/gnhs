@@ -40,7 +40,7 @@ function loadEnvFile(string $path): void {
 function getEncryptionKeyBinary(): string {
     $envKey = getenv('APP_ENCRYPTION_KEY');
     if ($envKey === false || $envKey === '') {
-        $envKey = $_ENV['APP_ENCRYPTION_KEY'] ?? (defined('APP_ENCRYPTION_KEY') ? (string)constant('APP_ENCRYPTION_KEY') : '');
+        $envKey = $_ENV['APP_ENCRYPTION_KEY'] ?? ($_SERVER['APP_ENCRYPTION_KEY'] ?? (defined('APP_ENCRYPTION_KEY') ? (string)constant('APP_ENCRYPTION_KEY') : ''));
     }
     $envKey = trim((string)$envKey);
     if ($envKey !== '') {
@@ -179,6 +179,7 @@ function logAuditEvent(
         $stmt = $db->prepare("INSERT INTO audit_logs
             (user_id, user_name, user_role, action, target_type, target_id, target_ref, details, ip_address, user_agent, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())");
+        $safeTargetRef = $targetRef !== '' ? mb_substr($targetRef, 0, 60, 'UTF-8') : null;
         $stmt->execute([
             $uid ?: null,
             $uName ?: 'System',
@@ -186,7 +187,7 @@ function logAuditEvent(
             $action,
             $targetType ?: null,
             $targetId ? (int)$targetId : null,
-            $targetRef ?: null,
+            $safeTargetRef,
             $details ?: null,
             $ip ?: null,
             $ua ?: null,

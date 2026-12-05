@@ -46,7 +46,7 @@ RewriteRule ^uploads/(.*)$ /gnhs-guidance/uploads/$1 [L]
 </IfModule>
 
 # Protect sensitive files
-<FilesMatch "^(env\.php|\.env|.*\.sql)$">
+<FilesMatch "^(env\.php|\.env.*|.*\.sql)$">
     Order allow,deny
     Deny from all
 </FilesMatch>

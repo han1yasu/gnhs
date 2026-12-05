@@ -55,7 +55,7 @@ foreach ($users as $u) {
     $rawEmailAttr = htmlspecialchars($u['email'], ENT_QUOTES);
     $rawRoleAttr  = htmlspecialchars($roleLabel, ENT_QUOTES);
     
-    $resetBtn = $canManageTarget
+    $resetBtn = ($canManageTarget || $isSelf)
         ? "<button type='button' class='btn-icon btn-action-reset' id='btn-reset-pw-{$u['id']}' onclick='openAdminResetPasswordModal({$u['id']})' data-name=\"$rawNameAttr\" data-email=\"$rawEmailAttr\" data-role=\"$rawRoleAttr\" title='Reset Password'><i class='fas fa-key'></i></button>"
         : '';
     
@@ -1272,10 +1272,9 @@ async function submitResetPassword() {
 
   setLoading(btn, true);
 
-  const isNested = window.location.pathname.includes('/gnhs-guidance/gnhs-guidance/');
-  const endpoint = isNested
-    ? '/gnhs-guidance/gnhs-guidance/api/admin_reset_password.php'
-    : '/gnhs-guidance/api/admin_reset_password.php';
+  const endpoint = typeof gnhsApi === 'function'
+    ? gnhsApi('admin_reset_password.php')
+    : '../api/admin_reset_password.php';
 
   try {
     const postFn = typeof apiPost === 'function' ? apiPost : async (url, data) => {
@@ -1301,7 +1300,7 @@ async function submitResetPassword() {
         document.getElementById('copyBtnLabel').textContent = 'Copy';
         const qNotice = document.getElementById('resetSecQuestionsNotice');
         if (qNotice) {
-          qNotice.style.display = clearQuestions ? 'block' : 'none';
+          qNotice.style.display = res.reset_questions ? 'block' : 'none';
         }
       }
     } else {

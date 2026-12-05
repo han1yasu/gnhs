@@ -373,7 +373,7 @@ function renderLayout(array $user, string $pageTitle, string $activeNav, string 
             </div>
           </div>
           <div class="pd-divider"></div>
-          <button class="pd-item" onclick="openProfileModal()"><i class="fas fa-user"></i> My Profile</button>
+          <button class="pd-item" onclick="event.stopPropagation();openProfileModal()"><i class="fas fa-user"></i> My Profile</button>
           <button class="pd-item" onclick="toggleProfileMenu(); startSystemTour();"><i class="fas fa-compass" style="color:var(--maroon)"></i> Walk Me Through</button>
           <button class="pd-item pd-logout" onclick="confirmLogout()"><i class="fas fa-sign-out-alt"></i> Logout</button>
         </div>
@@ -1828,9 +1828,9 @@ async function submitChangePassword() {
   if (alertBox) alertBox.style.display = 'none';
 
   try {
-    const apiUrl = window.location.pathname.includes('/gnhs-guidance/gnhs-guidance/')
-      ? '/gnhs-guidance/gnhs-guidance/api/change_password.php'
-      : '/gnhs-guidance/api/change_password.php';
+    const apiUrl = typeof gnhsApi === 'function'
+      ? gnhsApi('change_password.php')
+      : '../api/change_password.php';
 
     const res = await fetch(apiUrl, {
       method: 'POST',

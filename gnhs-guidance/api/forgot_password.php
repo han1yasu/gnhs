@@ -151,6 +151,16 @@ try {
         $resp['code_hint'] = $code;
     }
 
+    logAuditEvent(
+        $db,
+        $user,
+        'REQUEST_PASSWORD_RESET',
+        'user',
+        (int)$user['id'],
+        $targetEmail,
+        'Requested self-service password reset verification code.'
+    );
+
     jsonOut($resp);
 
 } catch (Exception $e) {

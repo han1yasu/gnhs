@@ -27,7 +27,7 @@ if ($newPass !== $confirmPass) {
 
 try {
     $db = getDB();
-    $stmt = $db->prepare("SELECT id, password, email, first_name, last_name FROM users WHERE id = ? LIMIT 1");
+    $stmt = $db->prepare("SELECT id, password, email, first_name, last_name, role, position FROM users WHERE id = ? LIMIT 1");
     $stmt->execute([$user['id']]);
     $dbUser = $stmt->fetch();
 
@@ -62,6 +62,23 @@ try {
         $db->prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, ?, ?, 'system', 0, NOW())")
            ->execute([$user['id'], $notifTitle, $notifMsg]);
     } catch (Exception $e) {}
+
+    $actor = [
+        'id'         => (int)$user['id'],
+        'first_name' => $dbUser['first_name'] ?? ($user['first_name'] ?? ''),
+        'last_name'  => $dbUser['last_name'] ?? ($user['last_name'] ?? ''),
+        'role'       => $dbUser['role'] ?? ($user['role'] ?? 'user'),
+    ];
+    $actorRoleLabel = trim((string)($dbUser['position'] ?? '')) ?: ($actor['role'] ?: 'user');
+    logAuditEvent(
+        $db,
+        $actor,
+        'CHANGE_PASSWORD',
+        'user',
+        (int)$user['id'],
+        (string)($dbUser['email'] ?? ''),
+        'User changed own account password (' . $actorRoleLabel . ').'
+    );
 
     jsonOut([
         'success' => true,

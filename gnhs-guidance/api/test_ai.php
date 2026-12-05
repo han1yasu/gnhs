@@ -1,5 +1,5 @@
 <?php
-// TEMPORARY DEBUG FILE — DELETE AFTER TESTING
+// TEMPORARY DEBUG FILE — loads credentials from .env via config.php
 require_once __DIR__ . '/../includes/config.php';
 header('Content-Type: text/html; charset=utf-8');
 
@@ -8,8 +8,11 @@ echo "<h2>AI Summary Debug Test</h2>";
 // Check cURL
 echo "<p><strong>cURL available:</strong> " . (function_exists('curl_init') ? '✅ YES' : '❌ NO') . "</p>";
 
-// Test API call
-$apiKey = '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';
+$apiKey = trim((string)(getenv('ANTHROPIC_API_KEY') ?: ($_ENV['ANTHROPIC_API_KEY'] ?? ($_SERVER['ANTHROPIC_API_KEY'] ?? ''))));
+if ($apiKey === '' || $apiKey === 'YOUR_ANTHROPIC_API_KEY') {
+    echo "<p style='color:red'><strong>Error:</strong> ANTHROPIC_API_KEY is not configured in .env.</p>";
+    exit;
+}
 
 $payload = json_encode([
     'model'      => 'claude-haiku-4-5-20251001',
@@ -37,14 +40,11 @@ $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 curl_close($ch);
 
 echo "<p><strong>HTTP Code:</strong> $httpCode</p>";
-echo "<p><strong>cURL Error:</strong> " . ($err ?: '(none)') . "</p>";
+echo "<p><strong>cURL Error:</strong> " . ($err ? htmlspecialchars($err) : '(none)') . "</p>";
 echo "<p><strong>Raw Response:</strong></p>";
-echo "<pre style='background:#f4f4f4;padding:16px;border-radius:8px;overflow:auto'>" . htmlspecialchars($response) . "</pre>";
+echo "<pre style='background:#f4f4f4;padding:16px;border-radius:8px;overflow:auto'>" . htmlspecialchars((string)$response) . "</pre>";
 
-$data = json_decode($response, true);
+$data = json_decode((string)$response, true);
 $text = $data['content'][0]['text'] ?? null;
 echo "<p><strong>Parsed Text:</strong> " . ($text ? htmlspecialchars($text) : '❌ Could not parse') . "</p>";
-echo "<hr><p style='color:red'><strong>⚠️ DELETE this file after testing!</strong></p>";
-
-
-
+echo "<hr><p style='color:red'><b>⚠️ DELETE this file after testing!</b></p>";

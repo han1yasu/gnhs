@@ -1,12 +1,19 @@
 <?php
-// Quick AI test page - DELETE after testing!
-$apiKey = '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';
+// Quick AI test page - loads credentials from .env via config.php
+require_once __DIR__ . '/includes/config.php';
+
+$apiKey = trim((string)(getenv('ANTHROPIC_API_KEY') ?: ($_ENV['ANTHROPIC_API_KEY'] ?? ($_SERVER['ANTHROPIC_API_KEY'] ?? ''))));
 
 echo "<h2>GNHS AI Summary Test</h2>";
 echo "<p>cURL available: " . (function_exists('curl_init') ? '<b style="color:green">YES ✅</b>' : '<b style="color:red">NO ❌</b>') . "</p>";
 
 if (!function_exists('curl_init')) {
     echo "<p style='color:red'>cURL is not enabled. Enable it in php.ini</p>";
+    exit;
+}
+
+if ($apiKey === '' || $apiKey === 'YOUR_ANTHROPIC_API_KEY') {
+    echo "<p style='color:red'>ANTHROPIC_API_KEY is not configured in .env.</p>";
     exit;
 }
 
@@ -38,7 +45,7 @@ curl_close($ch);
 echo "<p>HTTP Status: <b>$httpCode</b></p>";
 
 if ($err) {
-    echo "<p style='color:red'>cURL Error: $err</p>";
+    echo "<p style='color:red'>cURL Error: " . htmlspecialchars($err) . "</p>";
 } elseif ($response) {
     $data = json_decode($response, true);
     if (isset($data['error'])) {
@@ -52,6 +59,3 @@ if ($err) {
     }
 }
 echo "<hr><p style='color:red'><b>⚠️ Delete ai-test.php after testing!</b></p>";
-
-
-

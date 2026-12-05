@@ -264,19 +264,24 @@ function validateReferralSpam(text) {
   let gibberishWords = 0;
   let checkedWords = 0;
   for (const w of words) {
-    const cleanW = w.replace(/[^a-zA-Z]/g, '').toLowerCase();
+    const rawAlpha = w.replace(/[^a-zA-Z]/g, '');
+    const cleanW = rawAlpha.toLowerCase();
     if (cleanW.length >= 4) {
       checkedWords++;
       let isGibberish = false;
       for (const kp of keyboardPatterns) {
         if (cleanW.includes(kp)) { isGibberish = true; break; }
       }
-      if (/[bcdfghjklmnpqrstvwxyz]{5,}/i.test(cleanW)) isGibberish = true;
-      if (cleanW.length >= 5 && !/[aeiouy]/i.test(cleanW)) isGibberish = true;
+      const isShortAcronym = (rawAlpha.length <= 6 && /^[A-Z]+$/.test(rawAlpha));
+      if (/[bcdfghjklmnpqrstvwxyz]{6,}/i.test(cleanW)) isGibberish = true;
+      if (!isShortAcronym && cleanW.length >= 5 && !/[aeiouy]/i.test(cleanW)) isGibberish = true;
       if (isGibberish) gibberishWords++;
     }
   }
-  if (checkedWords >= 2 && (gibberishWords / checkedWords) >= 0.40) {
+  if (checkedWords >= 4 && (gibberishWords / checkedWords) >= 0.40) {
+    return { valid: false, message: 'Referral rejected: Observations contain random letters, gibberish words, or meaningless keyboard mash. Please write valid observations.' };
+  }
+  if (checkedWords >= 2 && checkedWords <= 3 && gibberishWords >= 2) {
     return { valid: false, message: 'Referral rejected: Observations contain random letters, gibberish words, or meaningless keyboard mash. Please write valid observations.' };
   }
   if (checkedWords === 1 && gibberishWords === 1) {
@@ -346,7 +351,10 @@ async function submitReferral() {
   setLoading(btn, true); hideEl('refMsg');
 
   try {
-    const res = await apiPost('/gnhs-guidance/api/submit_referral.php', {
+    const refApiUrl = typeof gnhsApi === 'function'
+      ? gnhsApi('submit_referral.php')
+      : '../api/submit_referral.php';
+    const res = await apiPost(refApiUrl, {
       student_id: studentId,
       student_name: studentName, grade_section: gradeSection,
       concern_type: concernType, urgency, observations

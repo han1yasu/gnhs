@@ -11,25 +11,29 @@ $dotEnvLocations = [
     ($_SERVER['DOCUMENT_ROOT'] ?? '') . '/.env',
     ($_SERVER['DOCUMENT_ROOT'] ?? '') . '/gnhs-guidance/.env',
 ];
+$dotEnvLoaded = false;
 foreach ($dotEnvLocations as $dotEnvPath) {
     if (!empty($dotEnvPath) && is_file($dotEnvPath)) {
         loadEnvFile($dotEnvPath);
+        $dotEnvLoaded = true;
         break;
     }
 }
 
-// 2. Fallback to env.php if present on host without .env support
-$envLocations = [
-    __DIR__ . '/env.php',
-    dirname(__DIR__) . '/includes/env.php',
-    dirname(__DIR__, 2) . '/includes/env.php',
-    ($_SERVER['DOCUMENT_ROOT'] ?? '') . '/includes/env.php',
-    ($_SERVER['DOCUMENT_ROOT'] ?? '') . '/gnhs-guidance/includes/env.php',
-];
-foreach ($envLocations as $envPath) {
-    if (!empty($envPath) && file_exists($envPath)) {
-        require_once $envPath;
-        break;
+// 2. Fallback to env.php only when .env is absent on a host without .env support
+if (!$dotEnvLoaded) {
+    $envLocations = [
+        __DIR__ . '/env.php',
+        dirname(__DIR__) . '/includes/env.php',
+        dirname(__DIR__, 2) . '/includes/env.php',
+        ($_SERVER['DOCUMENT_ROOT'] ?? '') . '/includes/env.php',
+        ($_SERVER['DOCUMENT_ROOT'] ?? '') . '/gnhs-guidance/includes/env.php',
+    ];
+    foreach ($envLocations as $envPath) {
+        if (!empty($envPath) && file_exists($envPath)) {
+            require_once $envPath;
+            break;
+        }
     }
 }
 
@@ -86,15 +90,16 @@ function getDB(bool $forceReconnect = false): PDO {
             $pdo->exec("UPDATE referrals SET grade_section = REPLACE(grade_section, ' – ', ' - ') WHERE grade_section LIKE '%–%'");
         } catch(Exception $e) {}
 
-        // Ensure password_resets table exists
+        // Ensure password_resets table exists with enough capacity for verified reset tokens
         $pdo->exec("CREATE TABLE IF NOT EXISTS password_resets (
             id INT AUTO_INCREMENT PRIMARY KEY,
             email VARCHAR(100) NOT NULL,
-            token VARCHAR(10) NOT NULL,
+            token VARCHAR(128) NOT NULL,
             expires_at DATETIME NOT NULL,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             INDEX(email)
         )");
+        try { $pdo->exec("ALTER TABLE password_resets MODIFY COLUMN token VARCHAR(128) NOT NULL"); } catch(Exception $e){}
         try { $pdo->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS middle_name VARCHAR(50) DEFAULT NULL"); } catch(Exception $e){}
         try { $pdo->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS suffix VARCHAR(10) DEFAULT NULL"); } catch(Exception $e){}
         try { $pdo->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS age INT DEFAULT NULL"); } catch(Exception $e){}
@@ -693,13 +698,15 @@ function validateContentQuality(string $text, int $minChars = 30, int $maxWords 
                 }
             }
 
-            // Consonant cluster of 5 or more consonants in a row (e.g. 'sdfgh', 'kjsdhf')
-            if (preg_match('/[bcdfghjklmnpqrstvwxyz]{5,}/i', $wLower)) {
+            // Extreme consonant cluster (6+ consecutive consonants like 'sdfghj', 'kjsdhf', 'bcdfgh')
+            // Allows normal English/Tagalog clusters ('strengths') or single-letter typos ('prpblem')
+            if (preg_match('/[bcdfghjklmnpqrstvwxyz]{6,}/i', $wLower)) {
                 $isWordGibberish = true;
             }
 
-            // Word of 5 or more letters with NO vowels whatsoever
-            if (strlen($wLower) >= 5 && !preg_match('/[aeiouy]/i', $wLower)) {
+            // Word of 5 or more letters with NO vowels whatsoever (allow short uppercase acronyms like LGBTQ, PTSD)
+            $isShortAcronym = (strlen($wClean) <= 6 && ctype_upper($wClean));
+            if (!$isShortAcronym && strlen($wLower) >= 5 && !preg_match('/[aeiouy]/i', $wLower)) {
                 $isWordGibberish = true;
             }
 
@@ -709,7 +716,13 @@ function validateContentQuality(string $text, int $minChars = 30, int $maxWords 
         }
     }
 
-    if ($checkedWords >= 2 && ($gibberishWords / $checkedWords) >= 0.40) {
+    if ($checkedWords >= 4 && ($gibberishWords / $checkedWords) >= 0.40) {
+        return [
+            'valid'   => false,
+            'message' => 'Entry contains random letters, gibberish words, or meaningless keyboard mash. Please submit a valid description.'
+        ];
+    }
+    if ($checkedWords >= 2 && $checkedWords <= 3 && $gibberishWords >= 2) {
         return [
             'valid'   => false,
             'message' => 'Entry contains random letters, gibberish words, or meaningless keyboard mash. Please submit a valid description.'

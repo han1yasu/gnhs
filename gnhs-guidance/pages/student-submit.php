@@ -392,19 +392,24 @@ function validateConcernSpam(text) {
   let gibberishWords = 0;
   let checkedWords = 0;
   for (const w of words) {
-    const cleanW = w.replace(/[^a-zA-Z]/g, '').toLowerCase();
+    const rawAlpha = w.replace(/[^a-zA-Z]/g, '');
+    const cleanW = rawAlpha.toLowerCase();
     if (cleanW.length >= 4) {
       checkedWords++;
       let isGibberish = false;
       for (const kp of keyboardPatterns) {
         if (cleanW.includes(kp)) { isGibberish = true; break; }
       }
-      if (/[bcdfghjklmnpqrstvwxyz]{5,}/i.test(cleanW)) isGibberish = true;
-      if (cleanW.length >= 5 && !/[aeiouy]/i.test(cleanW)) isGibberish = true;
+      const isShortAcronym = (rawAlpha.length <= 6 && /^[A-Z]+$/.test(rawAlpha));
+      if (/[bcdfghjklmnpqrstvwxyz]{6,}/i.test(cleanW)) isGibberish = true;
+      if (!isShortAcronym && cleanW.length >= 5 && !/[aeiouy]/i.test(cleanW)) isGibberish = true;
       if (isGibberish) gibberishWords++;
     }
   }
-  if (checkedWords >= 2 && (gibberishWords / checkedWords) >= 0.40) {
+  if (checkedWords >= 4 && (gibberishWords / checkedWords) >= 0.40) {
+    return { valid: false, message: 'Submission rejected: Description contains random letters, gibberish, or meaningless keyboard mash. Please write a valid concern.' };
+  }
+  if (checkedWords >= 2 && checkedWords <= 3 && gibberishWords >= 2) {
     return { valid: false, message: 'Submission rejected: Description contains random letters, gibberish, or meaningless keyboard mash. Please write a valid concern.' };
   }
   if (checkedWords === 1 && gibberishWords === 1) {
@@ -777,9 +782,9 @@ async function submitConcern() {
       formData.append('evidence[]', uploadedFiles[i]);
     }
 
-    const apiUrl = window.location.pathname.includes('/gnhs-guidance/gnhs-guidance/')
-      ? '/gnhs-guidance/gnhs-guidance/api/submit_case.php'
-      : '/gnhs-guidance/api/submit_case.php';
+    const apiUrl = typeof gnhsApi === 'function'
+      ? gnhsApi('submit_case.php')
+      : '../api/submit_case.php';
 
     const response = await fetch(apiUrl, {
       method: 'POST',

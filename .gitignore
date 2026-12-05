@@ -2,6 +2,8 @@
 includes/env.php
 gnhs-guidance/includes/env.php
 .env
+.env.*
+!.env.example
 
 # Scratch scripts & temporary test runs
 scratch/

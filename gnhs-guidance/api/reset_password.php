@@ -85,8 +85,8 @@ try {
     $updateStmt = $db->prepare("UPDATE users SET password = ?, failed_attempts = 0, lockout_until = NULL WHERE LOWER(email) = ?");
     $updateStmt->execute([$hash, $email]);
 
-    // Fetch user for in-app notification
-    $uStmt = $db->prepare("SELECT id, first_name FROM users WHERE LOWER(email) = ? LIMIT 1");
+    // Fetch user for in-app notification and audit trail
+    $uStmt = $db->prepare("SELECT id, first_name, last_name, email, role FROM users WHERE LOWER(email) = ? LIMIT 1");
     $uStmt->execute([$email]);
     $targetUser = $uStmt->fetch();
 
@@ -100,6 +100,16 @@ try {
             ]);
         } catch (Exception $e) {}
     }
+
+    logAuditEvent(
+        $db,
+        $targetUser ?: ['id' => null, 'first_name' => $email, 'last_name' => '', 'role' => 'user'],
+        'SELF_RESET_PASSWORD',
+        'user',
+        $targetUser ? (int)$targetUser['id'] : null,
+        $email,
+        'Completed self-service password reset via email verification.'
+    );
 
     // Clear reset tokens from DB and session
     $db->prepare("DELETE FROM password_resets WHERE LOWER(email) = ?")->execute([$email]);

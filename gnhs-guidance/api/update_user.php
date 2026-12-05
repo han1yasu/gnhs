@@ -29,9 +29,11 @@ try {
             jsonOut(['success'=>false, 'message'=>'You cannot deactivate your own active account while signed in.'], 400);
         }
         $db->prepare("UPDATE users SET is_active=0 WHERE id=?")->execute([$id]);
+        logAuditEvent($db, $adminUser, 'DEACTIVATE_USER', 'user', $id, (string)($targetUser['email'] ?? ''), 'Deactivated user account (' . trim($targetUser['first_name'] . ' ' . $targetUser['last_name']) . ').');
         jsonOut(['success'=>true, 'message'=>'User deactivated.']);
     } elseif ($action === 'activate') {
         $db->prepare("UPDATE users SET is_active=1 WHERE id=?")->execute([$id]);
+        logAuditEvent($db, $adminUser, 'ACTIVATE_USER', 'user', $id, (string)($targetUser['email'] ?? ''), 'Activated user account (' . trim($targetUser['first_name'] . ' ' . $targetUser['last_name']) . ').');
         jsonOut(['success'=>true, 'message'=>'User activated.']);
     } elseif ($action === 'delete') {
         if ($id === (int)$adminUser['id']) {
@@ -91,6 +93,7 @@ try {
                 'Your account password was updated by School IT Administrator ' . htmlspecialchars($adminUser['first_name'] . ' ' . $adminUser['last_name']) . '.'
             ]);
         } catch (Exception $e) {}
+        logAuditEvent($db, $adminUser, 'ADMIN_RESET_PASSWORD', 'user', $id, (string)($targetUser['email'] ?? ''), 'Reset password for ' . trim($targetUser['first_name'] . ' ' . $targetUser['last_name']) . '.');
         jsonOut(['success'=>true, 'message'=>'Password reset successfully.']);
     } else {
         jsonOut(['success'=>false, 'message'=>'Unknown action.']);

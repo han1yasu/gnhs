@@ -42,7 +42,7 @@ function getGeminiApiKeys(): array {
     foreach ($envNames as $name) {
         $val = getenv($name);
         if ($val === false || $val === '') {
-            $val = defined($name) ? constant($name) : '';
+            $val = $_ENV[$name] ?? ($_SERVER[$name] ?? (defined($name) ? constant($name) : ''));
         }
         if (is_string($val)) {
             $candidates[] = $val;
@@ -50,8 +50,8 @@ function getGeminiApiKeys(): array {
     }
 
     $multi = getenv('GEMINI_API_KEYS');
-    if (($multi === false || $multi === '') && defined('GEMINI_API_KEYS')) {
-        $multi = GEMINI_API_KEYS;
+    if ($multi === false || $multi === '') {
+        $multi = $_ENV['GEMINI_API_KEYS'] ?? ($_SERVER['GEMINI_API_KEYS'] ?? (defined('GEMINI_API_KEYS') ? GEMINI_API_KEYS : ''));
     }
     if (is_string($multi) && $multi !== '') {
         foreach (explode(',', $multi) as $part) {
@@ -60,6 +60,8 @@ function getGeminiApiKeys(): array {
     }
 
     $placeholders = [
+        'YOUR_PRIMARY_GEMINI_API_KEY',
+        'YOUR_BACKUP_GEMINI_API_KEY',
         'YOUR_GEMINI_API_KEY_HERE',
         'YOUR_BACKUP_GEMINI_API_KEY_HERE',
     ];
@@ -135,45 +137,58 @@ function executeGeminiPrompt(string $apiKey, string $prompt): string {
         return '';
     }
 
-    $payload = json_encode([
-        'contents' => [['role' => 'user', 'parts' => [['text' => $prompt]]]],
-        'generationConfig' => ['maxOutputTokens' => 1024, 'temperature' => 0.3]
-    ]);
+    $buildPayload = function (bool $disableThinking) use ($prompt): string {
+        $genConfig = ['maxOutputTokens' => 1024, 'temperature' => 0.3];
+        if ($disableThinking) {
+            $genConfig['thinkingConfig'] = ['thinkingBudget' => 0];
+        }
+        return json_encode([
+            'contents' => [['role' => 'user', 'parts' => [['text' => $prompt]]]],
+            'generationConfig' => $genConfig,
+        ]);
+    };
 
-    // Single tight-timeout Gemini request so submissions stay fast (< 2.5s) even if Google API lags
+    // Single tight-timeout Gemini request with thinking disabled so intake/AI calls stay < 1.5s
     $models = ['gemini-3.5-flash'];
     foreach ($models as $model) {
-        $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . urlencode($apiKey));
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => $payload,
-            CURLOPT_CONNECTTIMEOUT => 1,
-            CURLOPT_TIMEOUT        => 2,
-            CURLOPT_IPRESOLVE      => CURL_IPRESOLVE_V4,
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
-        ]);
+        foreach ([true, false] as $disableThinking) {
+            $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . urlencode($apiKey));
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_POST           => true,
+                CURLOPT_POSTFIELDS     => $buildPayload($disableThinking),
+                CURLOPT_CONNECTTIMEOUT => 2,
+                CURLOPT_TIMEOUT        => 6,
+                CURLOPT_IPRESOLVE      => CURL_IPRESOLVE_V4,
+                CURLOPT_SSL_VERIFYPEER => false,
+                CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+            ]);
 
-        $response = curl_exec($ch);
-        $err      = curl_error($ch);
-        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+            $response = curl_exec($ch);
+            $err      = curl_error($ch);
+            $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
 
-        if (!$err && $response) {
-            $data = json_decode($response, true);
-            if ($httpCode === 200 && isset($data['candidates'][0]['content']['parts'][0]['text'])) {
-                return trim($data['candidates'][0]['content']['parts'][0]['text']);
+            if (!$err && $response) {
+                $data = json_decode($response, true);
+                if ($httpCode === 200 && isset($data['candidates'][0]['content']['parts'][0]['text'])) {
+                    return trim($data['candidates'][0]['content']['parts'][0]['text']);
+                }
+                $status = strtoupper((string)($data['error']['status'] ?? ''));
+                $errMsg = strtolower((string)($data['error']['message'] ?? ''));
+                // Retry once without thinkingConfig only if the API rejects that field
+                if ($disableThinking && $httpCode === 400 && strpos($errMsg, 'thinking') !== false) {
+                    continue;
+                }
+                // Quota, rate-limit, or key-level auth failure: stop testing models on this key so caller rotates to backup key
+                if (in_array($httpCode, [401, 403, 429], true) ||
+                    $status === 'RESOURCE_EXHAUSTED' ||
+                    strpos($errMsg, 'api key') !== false ||
+                    strpos($errMsg, 'quota') !== false) {
+                    break 2;
+                }
             }
-            // Quota, rate-limit, or key-level auth failure: stop testing models on this key so caller rotates to backup key
-            $status = strtoupper((string)($data['error']['status'] ?? ''));
-            $errMsg = strtolower((string)($data['error']['message'] ?? ''));
-            if (in_array($httpCode, [401, 403, 429], true) ||
-                $status === 'RESOURCE_EXHAUSTED' ||
-                strpos($errMsg, 'api key') !== false ||
-                strpos($errMsg, 'quota') !== false) {
-                break;
-            }
+            break;
         }
     }
 

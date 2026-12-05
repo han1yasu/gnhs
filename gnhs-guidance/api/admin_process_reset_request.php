@@ -62,6 +62,16 @@ try {
         $db->prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, ?, ?, 'system', 0, NOW())")
            ->execute([$targetUserId, $notifTitle, $notifMsg]);
 
+        logAuditEvent(
+            $db,
+            $user,
+            'APPROVE_PASSWORD_RESET_REQUEST',
+            'user',
+            $targetUserId,
+            (string)($req['email'] ?? ''),
+            "Approved password reset request #{$requestId} and issued temporary credentials for {$req['full_name']}."
+        );
+
         jsonOut([
             'success'       => true,
             'temp_password' => $newPassword,
@@ -71,11 +81,21 @@ try {
         $note = $adminNotes ?: 'Reset request fulfilled and marked as completed.';
         $rStmt = $db->prepare("UPDATE password_reset_requests 
             SET status = 'completed', 
-                admin_notes = CONCAT(COALESCE(admin_notes, ''), '\n[Completed by Counselor {$counselorName} on " . date('M d, Y h:i A') . ": ' , ? , ']'),
+                admin_notes = CONCAT(COALESCE(admin_notes, ''), '\n[Completed by Administrator {$itAdminName} on " . date('M d, Y h:i A') . ": ' , ? , ']'),
                 reviewed_by = ?, 
                 reviewed_at = NOW() 
             WHERE id = ?");
         $rStmt->execute([$note, $user['id'], $requestId]);
+
+        logAuditEvent(
+            $db,
+            $user,
+            'COMPLETE_PASSWORD_RESET_REQUEST',
+            'user',
+            $targetUserId,
+            (string)($req['email'] ?? ''),
+            "Marked password reset request #{$requestId} as completed for {$req['full_name']}."
+        );
 
         jsonOut([
             'success' => true,
@@ -90,9 +110,19 @@ try {
 
         // Notify student of rejection
         $notifTitle = "Password Reset Request Update";
-        $notifMsg   = "Your password reset request was reviewed by Counselor {$counselorName}. Please visit the Guidance Office personally for manual identity verification.";
+        $notifMsg   = "Your password reset request was reviewed by Administrator {$itAdminName}. Please visit the Guidance Office personally for manual identity verification.";
         $db->prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, ?, ?, 'system', 0, NOW())")
            ->execute([$targetUserId, $notifTitle, $notifMsg]);
+
+        logAuditEvent(
+            $db,
+            $user,
+            'REJECT_PASSWORD_RESET_REQUEST',
+            'user',
+            $targetUserId,
+            (string)($req['email'] ?? ''),
+            "Rejected password reset request #{$requestId} for {$req['full_name']}."
+        );
 
         jsonOut([
             'success' => true,

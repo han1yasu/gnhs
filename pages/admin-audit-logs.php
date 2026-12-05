@@ -37,6 +37,7 @@ foreach ($logs as $l) {
     $badgeStyle = 'background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe';
     if (str_contains($act, 'VIEW_')) $badgeStyle = 'background:#f0fdf4;color:#15803d;border:1px solid #86efac';
     elseif (str_contains($act, 'SOFT_DELETE') || str_contains($act, 'EXTERNAL')) $badgeStyle = 'background:#ffedd5;color:#c2410c;border:1px solid #fdba74';
+    elseif (str_contains($act, 'PASSWORD')) $badgeStyle = 'background:#fef3c7;color:#92400e;border:1px solid #fde68a';
     elseif (str_contains($act, 'RESOLVE') || str_contains($act, 'ASSIGN')) $badgeStyle = 'background:#faf5ff;color:#7e22ce;border:1px solid #e9d5ff';
 
     $ts = $l['created_at'] ? date('M d, Y g:i:s A', strtotime($l['created_at'])) : '—';

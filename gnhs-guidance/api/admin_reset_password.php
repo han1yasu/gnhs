@@ -143,6 +143,9 @@ try {
            ->execute([$userId, $notifMsg]);
     } catch (Exception $e) {}
 
+    $auditDetails = "Reset password for {$fullName} ({$targetRole})" . ($resetQuestions ? ' and cleared startup security recovery questions' : '') . '.';
+    logAuditEvent($db, $adminUser, 'ADMIN_RESET_PASSWORD', 'user', $userId, (string)($targetUser['email'] ?? ''), $auditDetails);
+
     jsonOut([
         'success'         => true,
         'message'         => 'Password reset successfully for ' . $fullName . '.',

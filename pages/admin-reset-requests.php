@@ -638,9 +638,9 @@ async function submitApproveReset() {
   btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Issuing Password…';
 
   try {
-    const apiUrl = window.location.pathname.includes('/gnhs-guidance/gnhs-guidance/')
-      ? '/gnhs-guidance/gnhs-guidance/api/admin_process_reset_request.php'
-      : '/gnhs-guidance/api/admin_process_reset_request.php';
+    const apiUrl = typeof gnhsApi === 'function'
+      ? gnhsApi('admin_process_reset_request.php')
+      : '../api/admin_process_reset_request.php';
 
     const res = await fetch(apiUrl, {
       method: 'POST',
@@ -672,9 +672,9 @@ async function markRequestCompleted(requestId) {
   if (!confirm('Mark this password reset request as completed?')) return;
 
   try {
-    const apiUrl = window.location.pathname.includes('/gnhs-guidance/gnhs-guidance/')
-      ? '/gnhs-guidance/gnhs-guidance/api/admin_process_reset_request.php'
-      : '/gnhs-guidance/api/admin_process_reset_request.php';
+    const apiUrl = typeof gnhsApi === 'function'
+      ? gnhsApi('admin_process_reset_request.php')
+      : '../api/admin_process_reset_request.php';
 
     const res = await fetch(apiUrl, {
       method: 'POST',
@@ -702,9 +702,9 @@ async function openRejectModal(requestId, studentName) {
   if (reason === null) return;
 
   try {
-    const apiUrl = window.location.pathname.includes('/gnhs-guidance/gnhs-guidance/')
-      ? '/gnhs-guidance/gnhs-guidance/api/admin_process_reset_request.php'
-      : '/gnhs-guidance/api/admin_process_reset_request.php';
+    const apiUrl = typeof gnhsApi === 'function'
+      ? gnhsApi('admin_process_reset_request.php')
+      : '../api/admin_process_reset_request.php';
 
     const res = await fetch(apiUrl, {
       method: 'POST',

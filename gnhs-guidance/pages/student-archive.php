@@ -454,6 +454,9 @@ document.addEventListener('DOMContentLoaded', function() {
       openCaseModal(parseInt(openId));
     }, 200);
   }
+  if (openId && typeof stripOneShotModalUrlParams === 'function') {
+    stripOneShotModalUrlParams(['open_case', 'open_case_num', 'case_id']);
+  }
 });
 </script>
 <?php

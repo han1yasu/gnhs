@@ -429,6 +429,9 @@ document.addEventListener("DOMContentLoaded", function() {
         setTimeout(() => openRefModal(btn), 120);
       }
     }
+    if ((openRefId > 0 || openRefNum) && typeof stripOneShotModalUrlParams === "function") {
+      stripOneShotModalUrlParams();
+    }
   } catch (e) {}
 });
 
@@ -556,7 +559,7 @@ async function updateRefStatus(id) {
         showToast("Referral status updated!","success");
       }
       document.getElementById("refModal").classList.add("hidden");
-      setTimeout(()=>window.location.reload(), 150);
+      setTimeout(()=>{ if (typeof reloadCleanPage === "function") reloadCleanPage(); else window.location.reload(); }, 150);
     } else {
       showToast(d.message||"Update failed.","error");
       if (btn) { btn.disabled=false; btn.innerHTML="<i class=\"fas fa-save\"></i> Save"; }
@@ -588,7 +591,7 @@ async function confirmArchiveReferralDirect() {
       showToast("Referral marked as resolved and moved to archive!", "success");
       document.getElementById("archiveRefConfirmModal").classList.add("hidden");
       document.getElementById("refModal").classList.add("hidden");
-      setTimeout(() => window.location.reload(), 150);
+      setTimeout(() => { if (typeof reloadCleanPage === "function") reloadCleanPage(); else window.location.reload(); }, 150);
     } else {
       showToast(d.message || "Failed to archive referral.", "error");
       if (btn) btn.disabled = false;
@@ -681,7 +684,7 @@ async function submitScheduleReferral() {
       showToast(d.message || "Counseling session scheduled successfully!", "success");
       document.getElementById("scheduleRefModal").classList.add("hidden");
       document.getElementById("refModal").classList.add("hidden");
-      setTimeout(() => window.location.reload(), 200);
+      setTimeout(() => { if (typeof reloadCleanPage === "function") reloadCleanPage(); else window.location.reload(); }, 200);
     } else {
       showToast(d.message || "Failed to schedule session.", "error");
       btn.disabled = false;

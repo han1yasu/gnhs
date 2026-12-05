@@ -19,6 +19,50 @@ function gnhsApi(endpoint) {
   return '/api/' + endpoint;
 }
 
+const ONE_SHOT_MODAL_PARAMS = ['open_case', 'open_case_num', 'open_ref', 'open_ref_num'];
+
+function buildCleanUrlWithoutParams(keys = ONE_SHOT_MODAL_PARAMS) {
+  try {
+    const url = new URL(window.location.href);
+    let changed = false;
+    keys.forEach(k => {
+      if (url.searchParams.has(k)) {
+        url.searchParams.delete(k);
+        changed = true;
+      }
+    });
+    if (!changed) return window.location.pathname + window.location.search + window.location.hash;
+    const qs = url.searchParams.toString();
+    return url.pathname + (qs ? '?' + qs : '') + url.hash;
+  } catch (e) {
+    return window.location.href;
+  }
+}
+
+function stripOneShotModalUrlParams(keys = ONE_SHOT_MODAL_PARAMS) {
+  try {
+    const cleanUrl = buildCleanUrlWithoutParams(keys);
+    const currentRelative = window.location.pathname + window.location.search + window.location.hash;
+    if (cleanUrl !== currentRelative && cleanUrl !== window.location.href && window.history?.replaceState) {
+      window.history.replaceState(null, '', cleanUrl);
+    }
+  } catch (e) {}
+}
+
+function reloadCleanPage(keys = ONE_SHOT_MODAL_PARAMS) {
+  try {
+    const cleanUrl = buildCleanUrlWithoutParams(keys);
+    const currentRelative = window.location.pathname + window.location.search + window.location.hash;
+    if (cleanUrl !== currentRelative && cleanUrl !== window.location.href) {
+      window.location.replace(cleanUrl);
+      return;
+    }
+  } catch (e) {}
+  window.location.reload();
+}
+window.stripOneShotModalUrlParams = stripOneShotModalUrlParams;
+window.reloadCleanPage = reloadCleanPage;
+
 async function apiPost(url, data) {
   const r = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) });
   return r.json();
@@ -1496,7 +1540,7 @@ function buildReviewModal(c, notes, session, externalRef = null) {
       </div>
 
       <div class="review-actions" style="gap:8px">
-        <button class="btn-secondary" style="font-size:12.5px;padding:8px 12px" onclick="$('caseReviewModal').classList.add('hidden')">Cancel</button>
+        <button class="btn-secondary" style="font-size:12.5px;padding:8px 12px" onclick="closeCaseReview()">Cancel</button>
         <button class="btn-primary" id="saveCaseBtn" style="font-size:12.5px;padding:8px 14px" onclick="saveCase()"><i class="fas fa-save"></i> Save Status</button>
       </div>
       <div style="margin-top:8px;border-top:1px dashed var(--border);padding-top:8px;display:flex;flex-direction:column;gap:6px">
@@ -1622,7 +1666,7 @@ async function assignCaseToCounselor(caseId) {
     const d = await apiPost(gnhsApi('assign_counselor.php'), { case_id: caseId, counselor_id: sel.value });
     if (d.success) {
       showToast(d.message || 'Counselor assigned!', 'success');
-      setTimeout(() => location.reload(), 250);
+      setTimeout(() => reloadCleanPage(), 250);
     } else {
       showToast(d.message || 'Assignment failed.', 'error');
     }
@@ -1656,7 +1700,7 @@ async function softDeleteCaseModal(caseId, caseNum) {
       showToast(d.message, 'success');
       overlay.remove();
       $('caseReviewModal')?.classList.add('hidden');
-      setTimeout(() => location.reload(), 250);
+      setTimeout(() => reloadCleanPage(), 250);
     } else {
       showToast(d.message || 'Soft delete failed.', 'error');
       this.disabled = false;
@@ -1708,7 +1752,7 @@ async function saveCase() {
     if (res.success) {
       $('caseReviewModal').classList.add('hidden');
       showToast('Case updated successfully!','success');
-      setTimeout(() => window.location.reload(), 200);
+      setTimeout(() => reloadCleanPage(), 200);
     } else { showToast(res.message||'Update failed.','error'); setLoading(btn,false); }
   } catch {
     showToast('Failed to update case. Please try again.','error');
@@ -1717,7 +1761,10 @@ async function saveCase() {
 }
 
 function closeCaseReview(e) {
-  if (!e || e.target.id==='caseReviewModal') $('caseReviewModal')?.classList.add('hidden');
+  if (!e || e.target.id==='caseReviewModal') {
+    $('caseReviewModal')?.classList.add('hidden');
+    stripOneShotModalUrlParams();
+  }
 }
 
 // ── CASE RESOLUTION PROCESS & POPUP MODAL (REVIEW CASE INTEGRATION) ──
@@ -2051,7 +2098,7 @@ async function submitCaseResolution() {
       closeCaseResolutionModal();
       $('caseReviewModal')?.classList.add('hidden');
       showToast('Case officially resolved and sessions archived!', 'success');
-      setTimeout(() => window.location.reload(), 200);
+      setTimeout(() => reloadCleanPage(), 200);
     } else {
       showToast(res.message || 'Failed to resolve case.', 'error');
       if (btn) {

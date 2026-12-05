@@ -484,6 +484,9 @@ document.addEventListener('DOMContentLoaded', function() {
       } catch(e) {}
     }
   }
+  if ((openId || openRef) && typeof stripOneShotModalUrlParams === 'function') {
+    stripOneShotModalUrlParams(['open_case', 'open_case_num', 'case_id', 'open_ref', 'open_ref_num']);
+  }
 });
 </script>
 HTML;

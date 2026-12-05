@@ -382,7 +382,7 @@ $reopenedBannerHtml
 
 <div class="modal-overlay hidden" id="caseReviewModal" onclick="closeCaseReview(event)">
   <div class="modal-box" style="max-width:1120px;width:95%;padding:28px">
-    <button class="modal-close" onclick="document.getElementById('caseReviewModal').classList.add('hidden')"><i class="fas fa-times"></i></button>
+    <button class="modal-close" onclick="if(typeof closeCaseReview==='function'){closeCaseReview();}else{document.getElementById('caseReviewModal').classList.add('hidden');}"><i class="fas fa-times"></i></button>
     <h2 class="modal-title">Review Case</h2>
     <div id="caseReviewBody"></div>
   </div>
@@ -664,6 +664,9 @@ document.addEventListener('DOMContentLoaded', function() {
           setTimeout(() => openCaseReview(cid), 120);
         }
       }
+    }
+    if ((openCaseId > 0 || openCaseNum) && typeof stripOneShotModalUrlParams === 'function') {
+      stripOneShotModalUrlParams();
     }
   } catch (e) {}
 });

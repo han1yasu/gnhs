@@ -2654,7 +2654,7 @@ window.markWithinGuidanceReach = async function(sourceType, sourceId) {
     const d = await r.json();
     if (d.success) {
       if (typeof showToast === 'function') showToast(d.message || 'Marked Within Guidance Reach!', 'success');
-      setTimeout(() => location.reload(), 250);
+      setTimeout(() => { if (typeof reloadCleanPage === 'function') reloadCleanPage(); else location.reload(); }, 250);
     } else if (typeof showToast === 'function') {
       showToast(d.message || 'Failed to update evaluation.', 'error');
     }
@@ -2784,7 +2784,7 @@ window.submitExternalReferral = async function() {
     if (d.success) {
       if (typeof showToast === 'function') showToast(d.message || 'External referral recorded!', 'success');
       closeExternalReferralModal();
-      setTimeout(() => location.reload(), 250);
+      setTimeout(() => { if (typeof reloadCleanPage === 'function') reloadCleanPage(); else location.reload(); }, 250);
     } else {
       errEl.textContent = d.message || 'Failed to save external referral.';
       errEl.style.display = 'block';

@@ -5861,7 +5861,6 @@ a.topbar-brand:hover {
 }
 
 .page-content {
-  animation: pageSlideIn 0.25s ease-out;
   transform: none !important;
   filter: none !important;
 }
@@ -9058,4 +9057,10 @@ body {
   .cases-filter-card .filter-six-grid {
     grid-template-columns: 1fr !important;
   }
+}
+
+/* Guarantee Review Case & dialog modals stay comfortably inside viewport */
+#caseReviewModal .modal-box {
+  max-width: min(1120px, calc(100vw - 32px)) !important;
+  max-height: calc(100vh - 36px) !important;
 }

@@ -63,6 +63,17 @@ function reloadCleanPage(keys = ONE_SHOT_MODAL_PARAMS) {
 window.stripOneShotModalUrlParams = stripOneShotModalUrlParams;
 window.reloadCleanPage = reloadCleanPage;
 
+function promoteModalsToBody() {
+  try {
+    document.querySelectorAll('.main-content .modal-overlay, .page-content .modal-overlay').forEach(modal => {
+      if (modal.parentElement !== document.body) {
+        document.body.appendChild(modal);
+      }
+    });
+  } catch (e) {}
+}
+window.promoteModalsToBody = promoteModalsToBody;
+
 async function apiPost(url, data) {
   const r = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) });
   return r.json();
@@ -1064,6 +1075,7 @@ function goToReferralChat(refId) {
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 async function openCaseReview(caseId, caseNum, status, priority, subject, description) {
   _activeCaseId = caseId;
+  promoteModalsToBody();
   $('caseReviewModal')?.classList.remove('hidden');
   const body = $('caseReviewBody') || $('reviewBody');
   const spinner = '<div style="text-align:center;padding:60px"><span class="spinner" style="border-color:rgba(85,0,0,.2);border-top-color:var(--maroon);width:36px;height:36px;border-width:4px;display:inline-block"></span></div>';
@@ -2174,6 +2186,7 @@ async function aiSuggestCaseResolution() {
 // STUDENT â€” View case modal
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 async function openCaseModal(caseId) {
+  promoteModalsToBody();
   $('caseModal')?.classList.remove('hidden');
   const body = $('caseModalBody');
   if (body) body.innerHTML='<div style="text-align:center;padding:40px"><span class="spinner" style="border-color:rgba(85,0,0,.2);border-top-color:var(--maroon);display:inline-block"></span></div>';
@@ -2739,6 +2752,7 @@ function toggleSbDropdown(id) {
 window.toggleSbDropdown = toggleSbDropdown;
 
 document.addEventListener('DOMContentLoaded', () => {
+  promoteModalsToBody();
   const nav = document.querySelector('.sb-nav');
   const links = document.querySelectorAll('.sb-link:not(.sb-dropdown-btn)');
   if(nav && (links.length > 0 || document.querySelector('.sb-dropdown-btn'))) {

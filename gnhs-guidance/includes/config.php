@@ -5,15 +5,18 @@ date_default_timezone_set('Asia/Manila');
 require_once __DIR__ . '/security.php';
 
 // 1. Load .env configuration files first (API keys & encryption secret stay outside PHP files)
-$dotEnvLocations = [
+$docRoot = rtrim((string)($_SERVER['DOCUMENT_ROOT'] ?? ''), '/\\');
+$dotEnvLocations = array_filter([
     dirname(__DIR__) . '/.env',
     dirname(__DIR__, 2) . '/.env',
-    ($_SERVER['DOCUMENT_ROOT'] ?? '') . '/.env',
-    ($_SERVER['DOCUMENT_ROOT'] ?? '') . '/gnhs-guidance/.env',
-];
+    dirname(__DIR__, 3) . '/.env',
+    $docRoot !== '' ? $docRoot . '/.env' : '',
+    $docRoot !== '' ? $docRoot . '/gnhs-guidance/.env' : '',
+    $docRoot !== '' ? dirname($docRoot) . '/.env' : '',
+]);
 $dotEnvLoaded = false;
 foreach ($dotEnvLocations as $dotEnvPath) {
-    if (!empty($dotEnvPath) && is_file($dotEnvPath)) {
+    if (!empty($dotEnvPath) && @is_file($dotEnvPath) && @is_readable($dotEnvPath)) {
         loadEnvFile($dotEnvPath);
         $dotEnvLoaded = true;
         break;

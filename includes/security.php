@@ -38,6 +38,21 @@ function loadEnvFile(string $path): void {
     }
 }
 
+function getFallbackEncryptionKeys(): array {
+    $host = defined('DB_HOST') ? DB_HOST : 'localhost';
+    $name = defined('DB_NAME') ? DB_NAME : 'gnhs_guidance';
+    $roots = array_unique([
+        dirname(__DIR__),
+        dirname(__DIR__, 2),
+        dirname(__DIR__) . '/gnhs-guidance',
+    ]);
+    $keys = [];
+    foreach ($roots as $r) {
+        $keys[] = hash('sha256', $host . '|' . $name . '|' . $r, true);
+    }
+    return $keys;
+}
+
 function getEncryptionKeyBinary(): string {
     $envKey = getenv('APP_ENCRYPTION_KEY');
     if ($envKey === false || $envKey === '') {
@@ -54,7 +69,7 @@ function getEncryptionKeyBinary(): string {
         return hash('sha256', $envKey, true);
     }
     // Environment-derived fallback when .env has not yet been copied on a fresh host
-    return hash('sha256', DB_HOST . '|' . DB_NAME . '|' . dirname(__DIR__), true);
+    return getFallbackEncryptionKeys()[0];
 }
 
 /**
@@ -104,8 +119,22 @@ function decryptSensitive(?string $value): string {
     $iv = substr($raw, 0, 12);
     $tag = substr($raw, 12, 16);
     $ciphertext = substr($raw, 28);
-    $plain = openssl_decrypt($ciphertext, 'aes-256-gcm', getEncryptionKeyBinary(), OPENSSL_RAW_DATA, $iv, $tag);
-    return ($plain === false) ? $value : $plain;
+    $primaryKey = getEncryptionKeyBinary();
+    $plain = openssl_decrypt($ciphertext, 'aes-256-gcm', $primaryKey, OPENSSL_RAW_DATA, $iv, $tag);
+    if ($plain !== false) {
+        return $plain;
+    }
+    // Backward compatibility: decrypt rows created before APP_ENCRYPTION_KEY was added to .env
+    foreach (getFallbackEncryptionKeys() as $legacyKey) {
+        if (hash_equals($primaryKey, $legacyKey)) {
+            continue;
+        }
+        $legacyPlain = openssl_decrypt($ciphertext, 'aes-256-gcm', $legacyKey, OPENSSL_RAW_DATA, $iv, $tag);
+        if ($legacyPlain !== false) {
+            return $legacyPlain;
+        }
+    }
+    return $value;
 }
 
 function decryptRowFields(array $row, array $fields): array {

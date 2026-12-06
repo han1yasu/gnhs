@@ -274,3 +274,37 @@ function getCounselorWorkloadList(PDO $db): array {
 
     return $rows;
 }
+
+function ensureTeacherDirectChatTables(PDO $db): void {
+    static $done = false;
+    if ($done) return;
+    try {
+        $db->exec("CREATE TABLE IF NOT EXISTS teacher_direct_threads (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            case_id INT NOT NULL,
+            counselor_id INT DEFAULT NULL,
+            teacher_id INT NOT NULL,
+            student_id INT DEFAULT NULL,
+            student_name VARCHAR(150) DEFAULT NULL,
+            grade_section VARCHAR(100) DEFAULT NULL,
+            case_number VARCHAR(50) DEFAULT NULL,
+            subject VARCHAR(255) DEFAULT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uniq_case_thread (case_id),
+            INDEX idx_teacher_id (teacher_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        $db->exec("CREATE TABLE IF NOT EXISTS teacher_direct_messages (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            thread_id INT NOT NULL,
+            user_id INT NOT NULL,
+            message TEXT NOT NULL,
+            is_read TINYINT(1) DEFAULT 0,
+            read_at DATETIME DEFAULT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_thread_created (thread_id, created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    } catch (Exception $e) {}
+    $done = true;
+}

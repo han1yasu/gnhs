@@ -765,7 +765,7 @@ async function apiFetch(endpoint, options = {}) {
     const r1 = await fetch(base1 + endpoint, options);
     if (r1.ok) {
       const data = await r1.json();
-      if (data && data.success !== false) return data;
+      if (data && (data.success !== false || data.message)) return data;
     }
   } catch(e) {}
 
@@ -801,11 +801,13 @@ async function pageLoadInbox() {
     allInboxData = data.inbox || [];
     renderInboxItems(allInboxData);
 
-    if (caseId && !pageCurrentCaseId) {
-      const target = allInboxData.find(c => c.id == caseId);
-      if (target) openConversation(target.id);
+    if (caseId) {
+      const target = allInboxData.find(c => String(c.id) === String(caseId));
+      if (target && String(pageCurrentCaseId || '') !== String(target.id)) {
+        openConversation(target.id);
+      }
     } else if (archiveId && !pageCurrentCaseId) {
-      const target = allInboxData.find(c => c.id == archiveId);
+      const target = allInboxData.find(c => String(c.id) === String(archiveId));
       if (target) openConversation(target.id);
     } else if (!pageCurrentCaseId && window.innerWidth > 992 && allInboxData.length > 0) {
       openConversation(allInboxData[0].id);

@@ -680,6 +680,8 @@ $content = <<<'HTML'
 <script>
 let allInboxData = [];
 let pageCurrentRefId = null;
+let pageCurrentThreadType = 'referral';
+let pageCurrentThreadKey = null;
 let currentRefInfo = null;
 let inboxPollTimer = null;
 let messagesPollTimer = null;
@@ -755,10 +757,9 @@ async function apiFetch(endpoint, options = {}) {
 
   try {
     const r1 = await fetch(base1 + endpoint, options);
-    if (r1.ok) {
-      const data = await r1.json();
-      if (data && data.success !== false) return data;
-    }
+    const data = await r1.json().catch(() => null);
+    if (data) return data;
+    if (r1.ok) return { success: false, message: 'Invalid server response.' };
   } catch(e) {}
 
   try {
@@ -775,7 +776,14 @@ async function pageLoadInbox() {
     const archiveId = params.get('archive_id') || '';
     const refId = params.get('ref_id') || '';
     const caseId = params.get('case_id') || '';
-    const query = refId ? '?ref_id=' + encodeURIComponent(refId) : (caseId ? '?case_id=' + encodeURIComponent(caseId) : (archiveId ? '?archive_id=' + encodeURIComponent(archiveId) : ''));
+    const threadId = params.get('thread_id') || '';
+    const query = refId
+      ? '?ref_id=' + encodeURIComponent(refId)
+      : (caseId
+        ? '?case_id=' + encodeURIComponent(caseId)
+        : (threadId
+          ? '?thread_id=' + encodeURIComponent(threadId)
+          : (archiveId ? '?archive_id=' + encodeURIComponent(archiveId) : '')));
 
     const data = await apiFetch('get_referral_chat_inbox.php' + query);
     const list = document.getElementById('msgInboxList');
@@ -794,16 +802,23 @@ async function pageLoadInbox() {
     allInboxData = data.inbox || [];
     renderInboxItems(allInboxData);
 
-    if (refId && !pageCurrentRefId) {
-      const target = allInboxData.find(c => c.id == refId);
-      if (target) openConversation(target.id);
-    } else if (caseId && !pageCurrentRefId) {
-      if (allInboxData.length > 0) openConversation(allInboxData[0].id);
-    } else if (archiveId && !pageCurrentRefId) {
-      const target = allInboxData.find(c => c.id == archiveId);
-      if (target) openConversation(target.id);
-    } else if (!pageCurrentRefId && window.innerWidth > 992 && allInboxData.length > 0) {
-      openConversation(allInboxData[0].id);
+    if (!pageCurrentThreadKey && data.target_thread_key) {
+      const target = allInboxData.find(c => c.thread_key === data.target_thread_key);
+      if (target) openConversation(target);
+    } else if (refId && !pageCurrentThreadKey) {
+      const target = allInboxData.find(c => c.id == refId && (c.thread_type || 'referral') === 'referral');
+      if (target) openConversation(target);
+    } else if (threadId && !pageCurrentThreadKey) {
+      const target = allInboxData.find(c => String(c.id) === String(threadId) && c.thread_type === 'direct');
+      if (target) openConversation(target);
+    } else if (caseId && !pageCurrentThreadKey) {
+      const target = allInboxData.find(c => String(c.case_id) === String(caseId)) || allInboxData[0];
+      if (target) openConversation(target);
+    } else if (archiveId && !pageCurrentThreadKey) {
+      const target = allInboxData.find(c => c.id == archiveId && (c.thread_type || 'referral') === 'referral');
+      if (target) openConversation(target);
+    } else if (!pageCurrentThreadKey && window.innerWidth > 992 && allInboxData.length > 0) {
+      openConversation(allInboxData[0]);
     }
   } catch(e) {
     console.error(e);
@@ -820,6 +835,8 @@ function filterInboxItems() {
     const hay = [
       c.student_name || '',
       c.ref_number || '',
+      c.case_number || '',
+      c.counselor_name || '',
       c.grade_section || '',
       c.concern_type || '',
       c.latest_message || ''
@@ -846,38 +863,52 @@ function renderInboxItems(items) {
   }
 
   list.innerHTML = items.map(c => {
-    const isActive = pageCurrentRefId == c.id;
+    const tType = (c.thread_type || 'referral').toLowerCase();
+    const tKey = c.thread_key || ((tType === 'direct' ? 'direct_' : 'ref_') + c.id);
+    const isActive = pageCurrentThreadKey === tKey;
+    const isDirect = tType === 'direct';
     const urg = (c.urgency || 'moderate').toLowerCase();
     const urgClass = 'msg-pill-urg-' + urg;
     const typeLabel = (c.concern_type || 'General').replace(/_/g, ' ');
     const refNum = c.ref_number ? '#' + c.ref_number : '#' + c.id;
-    const studentName = c.student_name || 'Referred Student';
+    const caseNum = c.case_number ? 'Case #' + String(c.case_number).replace(/^#/, '') : '';
+    const studentName = c.student_name || (isDirect ? 'Student' : 'Referred Student');
+    const counselorName = c.counselor_name || 'Guidance Counselor';
     const initials = studentName.split(' ').map(n=>n[0]).slice(0,2).join('') || 'ST';
 
     let preview = c.latest_message ? escapeHtml(c.latest_message) : 'No messages yet';
     const hasUnread = parseInt(c.unread_count || 0) > 0;
     const timeLabel = formatMsgTime(c.latest_message_time || c.submitted_at);
 
+    const badgesHtml = isDirect ? `
+      ${c.student_name ? `<span class="msg-pill msg-pill-status" title="Student">Re: ${escapeHtml(studentName)}</span>` : ''}
+      ${caseNum ? `<span class="msg-pill msg-pill-status">${escapeHtml(caseNum)}</span>` : ''}
+      <span class="msg-pill msg-pill-status">Direct Chat</span>
+      ${hasUnread ? `<span class="msg-unread-count-badge">${c.unread_count}</span>` : ''}
+    ` : `
+      <span class="msg-pill msg-pill-status" title="Referred Student">Re: ${escapeHtml(studentName)}</span>
+      <span class="msg-pill ${urgClass}">${urg} urgency</span>
+      <span class="msg-pill msg-pill-status">${refNum}</span>
+      <span class="msg-pill msg-pill-status">${typeLabel}</span>
+      ${hasUnread ? `<span class="msg-unread-count-badge">${c.unread_count}</span>` : ''}
+    `;
+
     return `
-      <div class="msg-item ${isActive ? 'active' : ''}" onclick="openConversation(${c.id})" data-ref-id="${c.id}">
+      <div class="msg-item ${isActive ? 'active' : ''}" onclick="openConversation('${tKey}')" data-thread-key="${tKey}" data-ref-id="${c.id}">
         <div class="msg-avatar-wrap">
           <div class="msg-avatar-fallback">${initials}</div>
           <span class="msg-online-badge"></span>
         </div>
         <div class="msg-item-body">
           <div class="msg-item-top">
-            <span class="msg-item-name">Guidance Counselor <small style="font-weight:600;opacity:0.75">(Staff Chat)</small></span>
+            <span class="msg-item-name">${escapeHtml(counselorName)} <small style="font-weight:600;opacity:0.75">${isDirect ? '(Direct Message)' : '(Staff Chat)'}</small></span>
             <span class="msg-item-time">${timeLabel}</span>
           </div>
           <div class="msg-item-preview ${hasUnread ? 'unread' : ''}">
             ${hasUnread ? '<strong>' + preview + '</strong>' : preview}
           </div>
           <div class="msg-item-badges">
-            <span class="msg-pill msg-pill-status" title="Referred Student">Re: ${escapeHtml(studentName)}</span>
-            <span class="msg-pill ${urgClass}">${urg} urgency</span>
-            <span class="msg-pill msg-pill-status">${refNum}</span>
-            <span class="msg-pill msg-pill-status">${typeLabel}</span>
-            ${hasUnread ? `<span class="msg-unread-count-badge">${c.unread_count}</span>` : ''}
+            ${badgesHtml}
           </div>
         </div>
       </div>
@@ -886,6 +917,7 @@ function renderInboxItems(items) {
 }
 
 function isRefReadOnly(ri, refId) {
+  if ((ri && ri.thread_type === 'direct') || pageCurrentThreadType === 'direct') return false;
   const archiveId = new URLSearchParams(window.location.search).get('archive_id');
   if (archiveId && String(archiveId) === String(refId)) return true;
   const status = (ri && ri.status ? String(ri.status) : '').toLowerCase();
@@ -915,16 +947,45 @@ function applyRefReadOnlyState(readOnly) {
   }
 }
 
-async function openConversation(refId) {
-  pageCurrentRefId = refId;
+async function openConversation(itemOrKey) {
+  let itemData = null;
+  if (itemOrKey && typeof itemOrKey === 'object') {
+    itemData = itemOrKey;
+  } else {
+    const keyStr = String(itemOrKey || '');
+    itemData = allInboxData.find(c =>
+      c.thread_key === keyStr ||
+      (String(c.id) === keyStr && (c.thread_type || 'referral') === 'referral')
+    );
+  }
+
+  if (itemData) {
+    pageCurrentRefId = itemData.id;
+    pageCurrentThreadType = (itemData.thread_type || 'referral').toLowerCase();
+    pageCurrentThreadKey = itemData.thread_key || ((pageCurrentThreadType === 'direct' ? 'direct_' : 'ref_') + itemData.id);
+  } else {
+    const raw = String(itemOrKey || '');
+    if (raw.startsWith('direct_')) {
+      pageCurrentThreadType = 'direct';
+      pageCurrentRefId = raw.slice(7);
+      pageCurrentThreadKey = raw;
+    } else if (raw.startsWith('ref_')) {
+      pageCurrentThreadType = 'referral';
+      pageCurrentRefId = raw.slice(4);
+      pageCurrentThreadKey = raw;
+    } else {
+      pageCurrentThreadType = 'referral';
+      pageCurrentRefId = itemOrKey;
+      pageCurrentThreadKey = 'ref_' + raw;
+    }
+  }
 
   document.querySelectorAll('.msg-item').forEach(el => {
-    el.classList.toggle('active', el.dataset.refId == refId);
+    el.classList.toggle('active', el.dataset.threadKey === pageCurrentThreadKey);
   });
 
   showMobileChat();
 
-  const itemData = allInboxData.find(c => c.id == refId);
   if (itemData) {
     currentRefInfo = itemData;
     renderChatHeader(itemData);
@@ -936,7 +997,7 @@ async function openConversation(refId) {
   const detailsBtn = document.getElementById('msgDetailsBtn');
   if (detailsBtn) detailsBtn.disabled = false;
 
-  const readOnly = isRefReadOnly(currentRefInfo, refId);
+  const readOnly = isRefReadOnly(currentRefInfo, pageCurrentRefId);
   applyRefReadOnlyState(readOnly);
   if (!readOnly) {
     const input = document.getElementById('msgInput');
@@ -953,10 +1014,16 @@ async function pageLoadMessages() {
   if (!pageCurrentRefId) return;
 
   try {
-    const data = await apiFetch('get_referral_messages.php?referral_id=' + pageCurrentRefId);
+    const q = pageCurrentThreadType === 'direct'
+      ? ('?thread_type=direct&thread_id=' + encodeURIComponent(pageCurrentRefId))
+      : ('?referral_id=' + encodeURIComponent(pageCurrentRefId));
+    const data = await apiFetch('get_referral_messages.php' + q);
     if (!data.success) return;
 
-    currentRefInfo = Object.assign({}, currentRefInfo, data.referral_info || {});
+    currentRefInfo = Object.assign({}, currentRefInfo, data.referral_info || {}, {
+      thread_type: pageCurrentThreadType,
+      thread_key: pageCurrentThreadKey
+    });
     renderChatHeader(currentRefInfo);
     renderDrawerDetails(currentRefInfo);
     renderMessagesThread(data.messages || [], data.current_user_id);
@@ -970,14 +1037,25 @@ function renderChatHeader(ri) {
   const titleEl = document.getElementById('msgHeaderTitle');
   const subEl = document.getElementById('msgHeaderSub');
   const avatarEl = document.getElementById('msgHeaderAvatar');
+  const isDirect = (ri && ri.thread_type === 'direct') || pageCurrentThreadType === 'direct';
 
-  const titleText = 'Guidance Counselor (Referral Chat)';
-  const studentText = ri.student_name ? ` • Referred Student: ${ri.student_name}` : '';
-  const refNum = ri.ref_number ? `#${ri.ref_number}` : `#${ri.id}`;
+  if (isDirect) {
+    const counselorName = (ri && ri.counselor_name) ? ri.counselor_name : 'Guidance Counselor';
+    const caseTag = (ri && ri.case_number) ? 'Case #' + String(ri.case_number).replace(/^#/, '') : 'Direct Conversation';
+    const studentText = (ri && ri.student_name) ? ` • Student: ${ri.student_name}` : '';
+    if (titleEl) titleEl.innerText = counselorName + ' (Direct Chat)';
+    if (subEl) {
+      subEl.innerHTML = `<span class="dot-online"></span> ${escapeHtml(caseTag + studentText)}`;
+    }
+  } else {
+    const titleText = 'Guidance Counselor (Referral Chat)';
+    const studentText = ri.student_name ? ` • Referred Student: ${ri.student_name}` : '';
+    const refNum = ri.ref_number ? `#${ri.ref_number}` : `#${ri.id}`;
 
-  if (titleEl) titleEl.innerText = titleText;
-  if (subEl) {
-    subEl.innerHTML = `<span class="dot-online"></span> ${refNum}${studentText}`;
+    if (titleEl) titleEl.innerText = titleText;
+    if (subEl) {
+      subEl.innerHTML = `<span class="dot-online"></span> ${refNum}${studentText}`;
+    }
   }
 
   if (avatarEl) {
@@ -990,6 +1068,40 @@ function renderChatHeader(ri) {
 function renderDrawerDetails(ri) {
   const body = document.getElementById('msgDrawerBody');
   if (!body) return;
+  const isDirect = (ri && ri.thread_type === 'direct') || pageCurrentThreadType === 'direct';
+
+  if (isDirect) {
+    const caseNum = ri.case_number ? '#' + String(ri.case_number).replace(/^#/, '') : 'Direct Message';
+    const dateStr = ri.submitted_at ? new Date(ri.submitted_at).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : 'Active';
+    body.innerHTML = `
+      <div class="msg-detail-card" style="border-left:4px solid var(--maroon);">
+        <div class="msg-detail-label">Conversation</div>
+        <div class="msg-detail-val" style="font-size:15px;color:var(--maroon);">Direct Message with Guidance</div>
+      </div>
+
+      <div class="msg-detail-card">
+        <div class="msg-detail-label">Guidance Counselor</div>
+        <div class="msg-detail-val">${escapeHtml(ri.counselor_name || 'Guidance Counselor')}</div>
+      </div>
+
+      <div class="msg-detail-card">
+        <div class="msg-detail-label">Student</div>
+        <div class="msg-detail-val">
+          ${escapeHtml(ri.student_name || 'N/A')}
+          ${ri.grade_section ? `<div style="font-size:12px;color:var(--text-3);margin-top:2px;">${escapeHtml(ri.grade_section)}</div>` : ''}
+        </div>
+      </div>
+
+      <div class="msg-detail-card">
+        <div class="msg-detail-label">Related Case</div>
+        <div class="msg-detail-val">
+          <strong>${escapeHtml(caseNum)}</strong>
+          <span style="font-size:12px;color:var(--text-3);margin-left:8px;">${dateStr}</span>
+        </div>
+      </div>
+    `;
+    return;
+  }
 
   const refNum = ri.ref_number ? '#' + ri.ref_number : '#' + (ri.id || '');
   const statusLabel = (ri.status || 'Pending').replace(/_/g, ' ').toUpperCase();
@@ -1037,13 +1149,14 @@ function renderMessagesThread(messages, currentUserId) {
   if (!container) return;
 
   if (messages.length === 0) {
+    const isDirect = pageCurrentThreadType === 'direct';
     container.innerHTML = `
       <div class="msg-empty-state">
         <div style="width:58px;height:58px;border-radius:50%;background:rgba(85,0,0,0.1);color:var(--maroon);display:flex;align-items:center;justify-content:center;font-size:24px;margin-bottom:12px;">
           <i class="fas fa-paper-plane"></i>
         </div>
-        <h4 style="margin:0 0 6px;color:var(--text);font-size:15px;">Referral Collaboration Chat</h4>
-        <p style="margin:0;max-width:300px;font-size:12.5px;color:var(--text-3);">Send questions, updates, or additional observations directly to the guidance counselor.</p>
+        <h4 style="margin:0 0 6px;color:var(--text);font-size:15px;">${isDirect ? 'Direct Message with Guidance' : 'Referral Collaboration Chat'}</h4>
+        <p style="margin:0;max-width:300px;font-size:12.5px;color:var(--text-3);">${isDirect ? 'Send questions or updates directly to the guidance counselor.' : 'Send questions, updates, or additional observations directly to the guidance counselor.'}</p>
       </div>`;
     return;
   }
@@ -1160,7 +1273,10 @@ async function pageSendMessage() {
   try {
     const isNested = window.location.pathname.startsWith('/gnhs-guidance');
     const apiPath = isNested ? '/gnhs-guidance/api/send_referral_message.php' : '/api/send_referral_message.php';
-    const res = await apiPost(apiPath, { referral_id: pageCurrentRefId, message: msg });
+    const payload = pageCurrentThreadType === 'direct'
+      ? { thread_type: 'direct', thread_id: pageCurrentRefId, message: msg }
+      : { referral_id: pageCurrentRefId, message: msg };
+    const res = await apiPost(apiPath, payload);
     if (res.success) {
       await pageLoadMessages();
       await pageLoadInbox();

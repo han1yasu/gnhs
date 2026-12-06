@@ -26,11 +26,7 @@ try {
         if ((int)$c['student_id'] !== (int)$user['id']) {
             jsonOut(['success'=>false,'message'=>'Access denied.'], 403);
         }
-    } else if (isAdminRole($user['role'] ?? '')) {
-        if (!empty($c['assigned_to']) && (int)$c['assigned_to'] !== (int)$user['id']) {
-            jsonOut(['success'=>false,'message'=>'Confidentiality restriction: Only the assigned guidance counselor can reply in this 1-on-1 case chat.'], 403);
-        }
-    } else {
+    } else if (!isAdminRole($user['role'] ?? '')) {
         jsonOut(['success'=>false,'message'=>'Access denied.'], 403);
     }
 

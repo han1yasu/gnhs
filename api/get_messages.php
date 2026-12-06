@@ -40,9 +40,6 @@ try {
     if (!$caseInfo) {
         jsonOut(['success'=>false,'message'=>'Case not found.'], 404);
     }
-    if (isAdminRole($user['role'] ?? '') && !empty($caseInfo['assigned_to']) && (int)$caseInfo['assigned_to'] !== (int)$user['id']) {
-        jsonOut(['success'=>false,'message'=>'Confidentiality restriction: This private 1-on-1 case chat is strictly assigned to another guidance counselor.'], 403);
-    }
     $isCaseAnon = !empty($caseInfo['is_anonymous']);
     if ($isCaseAnon && isAdminRole($user['role'] ?? '')) {
         $caseInfo['student_id'] = null;

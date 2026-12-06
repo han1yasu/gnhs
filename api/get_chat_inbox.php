@@ -11,10 +11,10 @@ $caseId = (int)($_GET['case_id'] ?? 0);
 if ($isCounselor) {
     $counselorScope = "(c.assigned_to = ? OR c.assigned_to IS NULL)";
     if ($archiveId) {
-        $whereClause = "c.id = ? AND {$counselorScope}";
-        $params = [$user['id'], $archiveId, $user['id']];
+        $whereClause = "c.id = ?";
+        $params = [$user['id'], $archiveId];
     } elseif ($caseId) {
-        $whereClause = "(c.id = ? OR c.status != 'resolved') AND c.deleted_at IS NULL AND {$counselorScope}";
+        $whereClause = "(c.id = ? OR (c.status != 'resolved' AND {$counselorScope})) AND c.deleted_at IS NULL";
         $params = [$user['id'], $caseId, $user['id']];
     } else {
         $whereClause = "c.status != 'resolved' AND c.deleted_at IS NULL AND {$counselorScope}";

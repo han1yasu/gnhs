@@ -386,8 +386,8 @@ function renderLayout(array $user, string $pageTitle, string $activeNav, string 
     <div class="notif-header">
       <strong>Notifications</strong>
       <div style="display:flex;align-items:center;gap:8px">
-        <?php if ($isAnyAdmin): ?>
-        <button type="button" id="pushPermBtn" onclick="event.stopPropagation(); requestUrgentPushPermission(event);" style="display:none;font-size:11px;font-weight:700;background:#ffedd5;color:#c2410c;border:1px solid #fdba74;padding:3px 8px;border-radius:6px;cursor:pointer;align-items:center;gap:4px" title="Receive real-time OS browser push alerts for urgent cases even when minimized">
+        <?php if ($isAnyAdmin || $role === 'teacher'): ?>
+        <button type="button" id="pushPermBtn" onclick="event.stopPropagation(); requestUrgentPushPermission(event);" style="display:none;font-size:11px;font-weight:700;background:#ffedd5;color:#c2410c;border:1px solid #fdba74;padding:3px 8px;border-radius:6px;cursor:pointer;align-items:center;gap:4px" title="Receive real-time OS browser push notifications even when minimized">
           <i class="fas fa-bell"></i> Enable Push
         </button>
         <?php endif; ?>
@@ -1142,6 +1142,9 @@ function openNotifOverview(index) {
     actionUrl += '?open_case_num=' + encodeURIComponent(caseNumMatch[1].toUpperCase());
   } else if (isAdminSide && actionUrl.endsWith('admin-referrals.php') && refNumMatch) {
     actionUrl += '?open_ref_num=' + encodeURIComponent(refNumMatch[1].toUpperCase());
+  } else if (role === 'teacher' && actionUrl.endsWith('teacher-referrals.php') && refNumMatch) {
+    const isResolvedRef = /\bresolved\b/i.test((n.title || '') + ' ' + (n.message || ''));
+    actionUrl += (isResolvedRef ? '?status=resolved&q=' : '?q=') + encodeURIComponent(refNumMatch[1].toUpperCase());
   }
 
   const actionBtn = document.getElementById('notifModalActionBtn');
@@ -1232,7 +1235,9 @@ function refreshPushPermissionUi() {
     btn.style.background = '#ffedd5';
     btn.style.color = '#c2410c';
     btn.style.borderColor = '#fdba74';
-    btn.title = 'Click to allow browser desktop push alerts for Urgent / High-Priority cases.';
+    btn.title = window.currentUserRole === 'teacher'
+      ? 'Click to allow browser desktop push notifications for your referral status updates.'
+      : 'Click to allow browser desktop push alerts for Urgent / High-Priority cases.';
   }
 }
 
@@ -1244,6 +1249,9 @@ function showPushPermissionHelpDialog(reasonMsg) {
     m.className = 'modal-overlay hidden';
     m.style.cssText = 'z-index:100450;';
     m.onclick = function(ev) { if (ev.target === m) { m.classList.add('hidden'); m.style.display = 'none'; } };
+    const subDesc = window.currentUserRole === 'teacher'
+      ? 'Allow desktop alerts for student referral updates'
+      : 'Allow desktop alerts for High-Priority cases';
     m.innerHTML = `
       <div class="modal-box" style="max-width:450px;width:94%;padding:24px;border-radius:16px">
         <button type="button" class="modal-close" onclick="const pm=document.getElementById('pushPermHelpModal');if(pm){pm.classList.add('hidden');pm.style.display='none';}"><i class="fas fa-times"></i></button>
@@ -1253,7 +1261,7 @@ function showPushPermissionHelpDialog(reasonMsg) {
           </div>
           <div>
             <h3 style="margin:0;font-size:16.5px;font-weight:800;color:var(--text)">Browser Notification Permission</h3>
-            <div style="font-size:12px;color:var(--text-3);margin-top:2px">Allow desktop alerts for High-Priority cases</div>
+            <div style="font-size:12px;color:var(--text-3);margin-top:2px">${subDesc}</div>
           </div>
         </div>
         <p id="pushPermHelpText" style="font-size:13px;line-height:1.55;color:var(--text-2);margin:0 0 12px"></p>
@@ -1277,15 +1285,18 @@ function showPushPermissionHelpDialog(reasonMsg) {
 }
 
 function sendTestPushNotification() {
+  const testBody = window.currentUserRole === 'teacher'
+    ? 'You will receive real-time desktop alerts whenever your submitted referral changes status (Pending, Ongoing, Resolved).'
+    : 'You will receive real-time desktop alerts for Urgent / High-Priority cases even when this tab is minimized.';
   try {
     new Notification('GNHS Guidance Push Alerts Active', {
-      body: 'You will receive real-time desktop alerts for Urgent / High-Priority cases even when this tab is minimized.',
+      body: testBody,
       icon: '/gnhs-guidance/gnhs.png',
       tag: 'gnhs-push-test'
     });
   } catch (e) {
     if (typeof showToast === 'function') {
-      showToast('Push permission is granted (desktop alerts will trigger on new Urgent cases).', 'success');
+      showToast('Push permission is granted (desktop alerts will trigger on new updates).', 'success');
     }
   }
 }
@@ -1442,17 +1453,50 @@ function renderUrgentRightPopupCard(notif) {
   const cardId = 'urgent-right-card-' + notif.id;
   if (document.getElementById(cardId)) return;
 
-  const isRef = String(notif.type || '') === 'referral' || /\bR-\d{3,}\b/i.test((notif.title || '') + ' ' + (notif.message || ''));
-  const badgeText = isRef ? 'URGENT REFERRAL' : 'HIGH PRIORITY CONCERN';
+  const txt = (notif.title || '') + ' ' + (notif.message || '');
+  const isTeacher = window.currentUserRole === 'teacher';
+  const nType = String(notif.type || '');
+  const isRef = nType === 'referral' || nType === 'external_referral' || /\bR-\d{3,}\b/i.test(txt);
+
+  let badgeText = isRef ? 'URGENT REFERRAL' : 'HIGH PRIORITY CONCERN';
+  let headerGrad = 'linear-gradient(135deg,#991b1b,#dc2626)';
+  let borderAccent = '#dc2626';
+  let btnColor = '#dc2626';
+  let headerIcon = 'fa-exclamation-triangle';
+  let actionText = 'Review';
+
+  if (isTeacher && isRef) {
+    actionText = 'View Referral';
+    if (/\bresolved\b/i.test(txt)) {
+      badgeText = 'REFERRAL RESOLVED';
+      headerGrad = 'linear-gradient(135deg,#15803d,#16a34a)';
+      borderAccent = '#16a34a';
+      btnColor = '#15803d';
+      headerIcon = 'fa-check-circle';
+    } else if (/\bongoing\b|session\s+scheduled/i.test(txt)) {
+      badgeText = 'REFERRAL ONGOING';
+      headerGrad = 'linear-gradient(135deg,#1d4ed8,#2563eb)';
+      borderAccent = '#2563eb';
+      btnColor = '#1d4ed8';
+      headerIcon = 'fa-spinner';
+    } else {
+      badgeText = 'REFERRAL STATUS UPDATE';
+      headerGrad = 'linear-gradient(135deg,#550000,#7f1d1d)';
+      borderAccent = '#7f1d1d';
+      btnColor = '#550000';
+      headerIcon = 'fa-exchange-alt';
+    }
+  }
 
   const card = document.createElement('div');
   card.id = cardId;
   card.className = 'urgent-right-card';
+  card.style.borderLeftColor = borderAccent;
   card.innerHTML = `
-    <div style="background:linear-gradient(135deg,#991b1b,#dc2626);color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+    <div style="background:${headerGrad};color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
       <div style="display:flex;align-items:center;gap:8px;min-width:0;">
         <span style="width:26px;height:26px;border-radius:8px;background:rgba(255,255,255,0.2);display:inline-flex;align-items:center;justify-content:center;font-size:13px;flex-shrink:0;">
-          <i class="fas fa-exclamation-triangle"></i>
+          <i class="fas ${headerIcon}"></i>
         </span>
         <span style="font-size:11px;font-weight:800;letter-spacing:0.6px;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtmlNotif(badgeText)}</span>
       </div>
@@ -1462,15 +1506,15 @@ function renderUrgentRightPopupCard(notif) {
     </div>
     <div style="padding:12px 14px;">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-        <div style="font-size:13.5px;font-weight:800;color:var(--text,#111827);line-height:1.3;">${escapeHtmlNotif(notif.title || 'High Priority Concern Raised')}</div>
+        <div style="font-size:13.5px;font-weight:800;color:var(--text,#111827);line-height:1.3;">${escapeHtmlNotif(notif.title || 'Status Update')}</div>
       </div>
-      <div style="font-size:12.5px;line-height:1.45;color:var(--text-2,#374151);margin-bottom:10px;">${escapeHtmlNotif(notif.message || 'A high-priority case requires immediate guidance attention.')}</div>
+      <div style="font-size:12.5px;line-height:1.45;color:var(--text-2,#374151);margin-bottom:10px;">${escapeHtmlNotif(notif.message || 'You have a new update.')}</div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
         <span style="font-size:11px;color:var(--text-3,#6b7280);font-weight:600;"><i class="far fa-clock"></i> ${escapeHtmlNotif(notif.formatted_time || 'Just now')}</span>
         <div style="display:flex;gap:6px;">
           <button type="button" onclick="dismissUrgentRightPopup(${Number(notif.id)})" style="padding:5px 10px;border-radius:7px;border:1px solid var(--border,#d1d5db);background:transparent;color:var(--text-2,#4b5563);font-size:11.5px;font-weight:700;cursor:pointer;">Dismiss</button>
-          <button type="button" onclick="reviewUrgentRightPopup(${Number(notif.id)})" style="padding:5px 11px;border-radius:7px;border:none;background:#dc2626;color:#fff;font-size:11.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
-            <i class="fas fa-folder-open"></i> Review
+          <button type="button" onclick="reviewUrgentRightPopup(${Number(notif.id)})" style="padding:5px 11px;border-radius:7px;border:none;background:${btnColor};color:#fff;font-size:11.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
+            <i class="fas fa-folder-open"></i> ${actionText}
           </button>
         </div>
       </div>
@@ -1566,10 +1610,19 @@ window.reviewUrgentRightPopup = async function(notifId) {
   const txt = (n.title || '') + ' ' + (n.message || '');
   const refMatch  = txt.match(/\b(R-\d+)\b/i);
   const caseMatch = txt.match(/\b(C-\d+)\b/i);
-  const isRef = String(n.type || '') === 'referral' || !!refMatch;
+  const isRef = String(n.type || '') === 'referral' || String(n.type || '') === 'external_referral' || !!refMatch;
   const base = window.location.pathname.includes('/gnhs-guidance/gnhs-guidance/')
     ? '/gnhs-guidance/gnhs-guidance/pages/'
-    : '/gnhs-guidance/pages/';
+    : (window.location.pathname.startsWith('/gnhs-guidance/') ? '/gnhs-guidance/pages/' : '/pages/');
+
+  if (window.currentUserRole === 'teacher') {
+    const isResolvedRef = /\bresolved\b/i.test(txt);
+    const q = refMatch
+      ? ((isResolvedRef ? '?status=resolved&q=' : '?q=') + encodeURIComponent(refMatch[1].toUpperCase()))
+      : (isResolvedRef ? '?status=resolved' : '');
+    window.location.href = base + 'teacher-referrals.php' + q;
+    return;
+  }
 
   if (isRef) {
     const q = refMatch ? ('?open_ref_num=' + encodeURIComponent(refMatch[1].toUpperCase())) : '';
@@ -1581,7 +1634,9 @@ window.reviewUrgentRightPopup = async function(notifId) {
 };
 
 function restorePendingUrgentPopups() {
-  if (!['admin', 'super_admin'].includes(window.currentUserRole)) return;
+  const isAdmin = ['admin', 'super_admin'].includes(window.currentUserRole);
+  const isTeacher = window.currentUserRole === 'teacher';
+  if (!isAdmin && !isTeacher) return;
   const dismissed = new Set(getDismissedUrgentIds());
   const saved = getActiveUrgentPopupsList().filter(x => !dismissed.has(Number(x.id)));
   saveActiveUrgentPopupsList(saved);
@@ -1595,20 +1650,29 @@ function checkUrgentBrowserPushAlerts(notifs, isBackgroundPoll) {
   const userKey = 'gnhs_last_notif_id_' + uid;
   const urgentRegex = /\b(urgent|severe|crisis|self[- ]?harm|abuse|bullying|high\s*priority|priority:\s*high|high-priority)\b/i;
   const isAdmin = ['admin', 'super_admin'].includes(window.currentUserRole);
+  const isTeacher = window.currentUserRole === 'teacher';
+  const isTeacherReferralStatusNotif = (n) => {
+    if (!isTeacher) return false;
+    const t = String(n.type || '');
+    if (t !== 'referral' && t !== 'external_referral') return false;
+    const txt = (n.title || '') + ' ' + (n.message || '');
+    return /\b(pending|ongoing|resolved|reopened|status|session|endorsed)\b/i.test(txt);
+  };
 
-  // Sync dismissed/read state so any unread, non-dismissed high-priority notification NEVER vanishes silently
-  if (isAdmin) {
+  // Sync dismissed/read state so unread urgent alerts (admins) & referral status alerts (teachers) surface reliably
+  if (isAdmin || isTeacher) {
     const dismissed = new Set(getDismissedUrgentIds());
     const playedSet = new Set(getPlayedChimeIds());
-    const activeUrgents = notifs.filter(n => {
+    const activePopups = notifs.filter(n => {
       const nid = Number(n.id || 0);
       if (!nid || Number(n.is_read || 0) === 1 || dismissed.has(nid)) return false;
       const txt = (n.title || '') + ' ' + (n.message || '');
-      return urgentRegex.test(txt);
+      if (isAdmin) return urgentRegex.test(txt);
+      return isTeacherReferralStatusNotif(n) || urgentRegex.test(txt);
     });
 
     // Clean up cards on screen that were marked read elsewhere
-    const activeIds = new Set(activeUrgents.map(x => Number(x.id)));
+    const activeIds = new Set(activePopups.map(x => Number(x.id)));
     getActiveUrgentPopupsList().forEach(savedItem => {
       if (!activeIds.has(Number(savedItem.id))) {
         const el = document.getElementById('urgent-right-card-' + savedItem.id);
@@ -1616,9 +1680,9 @@ function checkUrgentBrowserPushAlerts(notifs, isBackgroundPoll) {
       }
     });
 
-    if (activeUrgents.length > 0) {
+    if (activePopups.length > 0) {
       let chimeTriggered = false;
-      activeUrgents.slice(0, 3).reverse().forEach(n => {
+      activePopups.slice(0, 3).reverse().forEach(n => {
         const nid = Number(n.id);
         const shouldChime = !playedSet.has(nid);
         if (shouldChime) {
@@ -1647,9 +1711,9 @@ function checkUrgentBrowserPushAlerts(notifs, isBackgroundPoll) {
   const newUnread = notifs.filter(n => Number(n.id || 0) > prevId && !Number(n.is_read || 0));
   newUnread.forEach(n => {
     const txt = (n.title || '') + ' ' + (n.message || '');
-    if (urgentRegex.test(txt) || isAdmin) {
+    if (urgentRegex.test(txt) || isAdmin || isTeacherReferralStatusNotif(n)) {
       try {
-        const push = new Notification(n.title || 'GNHS Urgent Alert', {
+        const push = new Notification(n.title || 'GNHS Guidance Update', {
           body: (n.message || '').slice(0, 160),
           icon: '/gnhs-guidance/gnhs.png',
           tag: 'gnhs-alert-' + n.id,
@@ -1699,7 +1763,8 @@ document.addEventListener('DOMContentLoaded', function() {
   refreshPushPermissionUi();
   initResponsiveDataTables();
   const isAdmin = ['admin', 'super_admin'].includes(window.currentUserRole);
-  setInterval(() => loadNotifs(true), isAdmin ? 6000 : 12000);
+  const pollMs = isAdmin ? 6000 : (window.currentUserRole === 'teacher' ? 8000 : 12000);
+  setInterval(() => loadNotifs(true), pollMs);
 });
 
 // Close notif dropdown on click outside

@@ -16,7 +16,11 @@ try {
     $stmt = $db->prepare("SELECT cs.*, 
         COALESCE(c.case_number, r.ref_number) AS case_number, 
         COALESCE(c.subject, CONCAT('Teacher Referral: ', REPLACE(r.concern_type, '_', ' '))) AS case_subject, 
-        COALESCE(c.status, r.status) AS case_status
+        COALESCE(c.status, r.status) AS case_status,
+        r.teacher_id AS ref_teacher_id,
+        r.ref_number AS ref_number,
+        r.student_name AS ref_student_name,
+        r.status AS ref_status
         FROM counseling_sessions cs
         LEFT JOIN cases c ON cs.case_id = c.id
         LEFT JOIN referrals r ON cs.referral_id = r.id
@@ -47,6 +51,14 @@ try {
     if (!empty($session['referral_id'])) {
         $db->prepare("UPDATE referrals SET status = 'ongoing' WHERE id = ?")
            ->execute([$session['referral_id']]);
+        if (!empty($session['ref_teacher_id']) && in_array($session['ref_status'] ?? '', ['pending', 'under_review'], true)) {
+            $tTitle = "Referral #{$session['ref_number']} Status: Ongoing";
+            $tMsg   = "Your referral #{$session['ref_number']} for {$session['ref_student_name']} is now ONGOING as counseling has begun with {$counselorName}. (Confidential counseling notes remain protected.)";
+            try {
+                $db->prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, ?, ?, 'referral', 0, NOW())")
+                   ->execute([(int)$session['ref_teacher_id'], $tTitle, $tMsg]);
+            } catch (Exception $ne) {}
+        }
     }
 
     // Add record note in case_notes or referral_notes

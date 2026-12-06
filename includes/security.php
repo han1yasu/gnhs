@@ -44,7 +44,7 @@ function getFallbackEncryptionKeys(): array {
     $roots = array_unique([
         dirname(__DIR__),
         dirname(__DIR__, 2),
-        dirname(__DIR__) . '/gnhs-guidance',
+        dirname(__DIR__) . DIRECTORY_SEPARATOR . 'gnhs-guidance',
     ]);
     $keys = [];
     foreach ($roots as $r) {

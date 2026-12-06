@@ -265,28 +265,26 @@ $writeCase = function () use (
     $extraStr = !empty($extraDetails) ? ' (' . implode(', ', $extraDetails) . ')' : '';
 
     $ns = $db->prepare("INSERT INTO notifications (user_id,title,message,type) VALUES (?,?,?,?)");
+    $admins = $db->query("SELECT id FROM users WHERE role IN ('admin','super_admin') AND COALESCE(is_active,1)=1")->fetchAll();
     if ($isUrgentAlert) {
-        // Alert ALL active Guidance Admins immediately when a High Priority / Urgent case is raised
-        $admins = $db->query("SELECT id FROM users WHERE role IN ('admin','super_admin') AND COALESCE(is_active,1)=1")->fetchAll();
         $alertTitle = "HIGH PRIORITY URGENT CASE — " . ($isAnon ? "Anonymous " : "") . $peerTitle . "Case: $caseNum";
         $baseMsg = "A new HIGH PRIORITY " . str_replace('_', ' ', $concernType) . " case ($caseNum) requires immediate attention$extraStr.";
-        $notifiedIds = [];
-        foreach ($admins as $adm) {
-            $aid = (int)$adm['id'];
-            $notifiedIds[] = $aid;
-            $msg = ($assignedTo && $aid === $assignedTo)
-                ? $baseMsg . " Assigned directly to you."
-                : $baseMsg . " Assigned to {$assignedName}.";
-            $ns->execute([$aid, $alertTitle, $msg, 'case_update']);
-        }
-        if ($assignedTo && !in_array($assignedTo, $notifiedIds, true)) {
-            $ns->execute([$assignedTo, $alertTitle, $baseMsg, 'case_update']);
-        }
-    } elseif ($assignedTo) {
-        $counselorNotifTitle = "New " . ($isAnon ? "Anonymous " : "") . $peerTitle . "Case: $caseNum";
-        $ns->execute([$assignedTo, $counselorNotifTitle,
-            "A new " . strtoupper($priority) . " priority " . str_replace('_', ' ', $concernType) . " case has been submitted$extraStr.",
-            'case_update']);
+    } else {
+        $alertTitle = "New " . ($isAnon ? "Anonymous " : "") . $peerTitle . "Case: $caseNum";
+        $baseMsg = "A new " . strtoupper($priority) . " priority " . str_replace('_', ' ', $concernType) . " case ($caseNum) has been submitted$extraStr.";
+    }
+
+    $notifiedIds = [];
+    foreach ($admins as $adm) {
+        $aid = (int)$adm['id'];
+        $notifiedIds[] = $aid;
+        $msg = ($assignedTo && $aid === $assignedTo)
+            ? $baseMsg . " Assigned directly to you."
+            : ($assignedTo ? $baseMsg . " Assigned to {$assignedName}." : $baseMsg);
+        $ns->execute([$aid, $alertTitle, $msg, 'case_update']);
+    }
+    if ($assignedTo && !in_array($assignedTo, $notifiedIds, true)) {
+        $ns->execute([$assignedTo, $alertTitle, $baseMsg . " Assigned directly to you.", 'case_update']);
     }
 
     // Notify student

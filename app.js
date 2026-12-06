@@ -1,14 +1,14 @@
 /* ================================================================
-   GNHS GUIDANCE SYSTEM v2 â€” app.js
+   GNHS GUIDANCE SYSTEM v2 — app.js
    All buttons wired. PHP API integration + graceful demo fallback.
    ================================================================ */
 
-// â”€â”€ Global state â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Global state ─────────────────────────────────────────────────
 let _action = 'login';
 let _role   = 'student';
 let _activeCaseId = null;
 
-// â”€â”€ Utilities â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Utilities ────────────────────────────────────────────────────
 const $  = id  => document.getElementById(id);
 const $$ = sel => document.querySelectorAll(sel);
 
@@ -104,9 +104,9 @@ function showToast(msg, type = 'success') {
   setTimeout(() => { t.style.opacity='0'; t.style.transition='opacity .3s'; setTimeout(()=>t.remove(),300); }, 3200);
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-// LANDING â€” LOGIN MODAL
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════
+// LANDING — LOGIN MODAL
+// ════════════════════════════════════════════════════════════════
 function openLoginModal() {
   const m = $('loginModal');
   if (m) {
@@ -222,7 +222,7 @@ function togglePass(inputId) {
   if (btn) btn.innerHTML = inp.type==='password' ? '<i class="fas fa-eye"></i>' : '<i class="fas fa-eye-slash"></i>';
 }
 
-// â”€â”€ Login submit â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Login submit ─────────────────────────────────────────────────
 async function handleLogin() {
   const email    = document.querySelector('#step-login input[type="text"]')?.value.trim();
   const password = $('login-pass')?.value.trim();
@@ -820,15 +820,15 @@ async function handleRegister() {
   setLoading(btn, false);
 }
 
-// â”€â”€ Nav â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Nav ──────────────────────────────────────────────────────────
 function toggleMenu() {
   const nl = document.querySelector('.nav-links');
   nl?.classList.toggle('open');
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-// DASHBOARD â€” Shared UI
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════
+// DASHBOARD — Shared UI
+// ════════════════════════════════════════════════════════════════
 function toggleSidebar() { $('sidebar')?.classList.toggle('open'); }
 
 function toggleNotif() {
@@ -856,9 +856,9 @@ async function markAllRead() {
   location.reload();
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-// STUDENT â€” Submit concern
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════
+// STUDENT — Submit concern
+// ════════════════════════════════════════════════════════════════
 function updateCharCount() {
   const ta=$('concernText'); const num=$('charNum');
   if (ta&&num) { num.textContent=ta.value.length; }
@@ -965,10 +965,10 @@ function showSuccessModal(caseNum) {
   $('successModal')?.classList.remove('hidden');
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-// TEACHER â€” Submit referral
+// ════════════════════════════════════════════════════════════════
+// TEACHER — Submit referral
 // Uses split grade (gradeLevel) + section (sectionName) dropdowns
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════
 async function submitReferral() {
   const studentName  = $('studentName')?.value.trim();
   const gradeLevel   = $('gradeLevel')?.value;
@@ -1006,9 +1006,9 @@ async function submitReferral() {
   }
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-// ADMIN â€” Case filter
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════
+// ADMIN — Case filter
+// ════════════════════════════════════════════════════════════════
 function filterCases(status, btn) {
   $$('.filter-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
@@ -1070,9 +1070,31 @@ function goToReferralChat(refId) {
   }
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-// ADMIN â€” Case review modal
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════
+// ADMIN — Case review modal
+// ════════════════════════════════════════════════════════════════
+function renderCaseReviewLoadError(caseId, msg, bodyEl) {
+  const body = bodyEl || $('caseReviewBody') || $('reviewBody');
+  if (!body) return;
+  const safeMsg = escapeHtml(msg || 'Unable to load case details from the server.');
+  body.innerHTML = `
+    <div style="text-align:center;padding:42px 24px;max-width:480px;margin:0 auto">
+      <div style="width:58px;height:58px;border-radius:16px;background:#fee2e2;color:#dc2626;display:flex;align-items:center;justify-content:center;font-size:24px;margin:0 auto 14px">
+        <i class="fas fa-exclamation-triangle"></i>
+      </div>
+      <h3 style="margin:0 0 8px;font-size:18px;font-weight:800;color:var(--text)">Unable to Load Case #${escapeHtml(String(caseId || ''))}</h3>
+      <p style="margin:0 0 18px;font-size:13.5px;line-height:1.55;color:var(--text-2)">${safeMsg}</p>
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+        <button type="button" class="btn-primary" style="padding:9px 16px;font-size:13px" onclick="openCaseReview(${JSON.stringify(caseId)})">
+          <i class="fas fa-rotate-right"></i> Retry
+        </button>
+        <button type="button" class="btn-secondary" style="padding:9px 16px;font-size:13px" onclick="window.location.reload()">
+          <i class="fas fa-arrows-rotate"></i> Refresh Page
+        </button>
+      </div>
+    </div>`;
+}
+
 async function openCaseReview(caseId, caseNum, status, priority, subject, description) {
   _activeCaseId = caseId;
   promoteModalsToBody();
@@ -1082,25 +1104,22 @@ async function openCaseReview(caseId, caseNum, status, priority, subject, descri
   if (body) body.innerHTML = spinner;
 
   try {
-    const res = await fetch(gnhsApi('get_case.php?id=' + caseId + '&_t=' + Date.now()), { cache: 'no-store' });
+    const res = await fetch(gnhsApi('get_case.php?id=' + encodeURIComponent(caseId) + '&_t=' + Date.now()), {
+      cache: 'no-store',
+      credentials: 'same-origin'
+    });
     const d   = await res.json();
-    if (d.success) buildReviewModal(d.case, d.notes, d.session, d.external_referral || null);
-    else {
-      // Fallback to passed params if API fails
-      buildReviewModal({
-        case_number: caseNum||caseId, concern_type:'â€”', subject: subject||'â€”',
-        description: description||'â€”', ai_summary: null,
-        priority: priority||'medium', status: status||'pending',
-        student_name:'â€”', grade_section:'â€”', submitted_at:'â€”'
-      },[],null);
+    if (d && d.success && d.case) {
+      buildReviewModal(d.case, d.notes, d.session, d.external_referral || null);
+    } else {
+      const apiMsg = (d && d.message) ? d.message : 'Unable to load case details.';
+      const hint = /access denied|unauthorized/i.test(apiMsg)
+        ? ' Your login session may have changed in another tab — refresh or sign back in as a Guidance Counselor.'
+        : '';
+      renderCaseReviewLoadError(caseNum || caseId, apiMsg + hint, body);
     }
-  } catch {
-    buildReviewModal({
-      case_number: caseNum||caseId, concern_type:'—', subject: subject||'—',
-      description: description||'(Connect to PHP server to view full details)',
-      ai_summary: null, priority: priority||'medium', status: status||'pending',
-      student_name:'—', grade_section:'—', submitted_at:'—'
-    },[],null);
+  } catch (err) {
+    renderCaseReviewLoadError(caseNum || caseId, 'Connection or server response error while loading case details.', body);
   }
 }
 
@@ -2182,9 +2201,9 @@ async function aiSuggestCaseResolution() {
 }
 
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-// STUDENT â€” View case modal
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════
+// STUDENT — View case modal
+// ════════════════════════════════════════════════════════════════
 async function openCaseModal(caseId) {
   promoteModalsToBody();
   $('caseModal')?.classList.remove('hidden');
@@ -2232,7 +2251,7 @@ async function openCaseModal(caseId) {
               </div>
             </div>` : ''}
 
-          <div style="margin-bottom:14px"><label style="font-size:13px;font-weight:800;color:var(--text-2);display:block;margin-bottom:8px">Your Description</label><div class="concern-text">${c.description}</div></div>
+          <div style="margin-bottom:14px"><label style="font-size:13px;font-weight:800;color:var(--text-2);display:block;margin-bottom:8px">Your Description</label><div class="concern-text" style="white-space:pre-wrap">${escapeHtml(c.description || '')}</div></div>
 
           ${c.witnesses ? `
             <div style="margin-bottom:14px;background:var(--bg2);padding:14px;border-radius:8px;border:1px solid var(--border)">
@@ -2251,7 +2270,7 @@ async function openCaseModal(caseId) {
             }
           </div>
 
-          ${c.ai_summary?`<div class="ai-box" style="margin-bottom:14px"><div class="ai-box-label"><i class="fas fa-robot"></i>AI Summary</div><div class="ai-box-text">${c.ai_summary}</div></div>`:''}
+          ${c.ai_summary?`<div class="ai-box" style="margin-bottom:14px"><div class="ai-box-label"><i class="fas fa-robot"></i>AI Summary</div><div class="ai-box-text">${escapeHtml(c.ai_summary)}</div></div>`:''}
 
           ${c.resolution ? `
             <div style="margin-bottom:14px;background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:10px;padding:16px">
@@ -2290,6 +2309,8 @@ async function openCaseModal(caseId) {
               </div>
             </div>`:''}
         </div>`;
+    } else {
+      if (body) body.innerHTML=`<p style="text-align:center;color:var(--danger,#dc2626);padding:24px">${escapeHtml((d && d.message) || 'Unable to load case details.')}</p>`;
     }
   } catch {
     if (body) body.innerHTML='<p style="text-align:center;color:var(--text-3);padding:24px">Case detail view works when connected to the PHP server.</p>';
@@ -2396,9 +2417,9 @@ async function deleteUser(userId, name, email) {
   }catch{showToast('Network error while deactivating.','error');}
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════
 // DOM READY
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ════════════════════════════════════════════════════════════════
 document.addEventListener('DOMContentLoaded', () => {
   // Real-time numeric enforcement for 12-digit student LRN inputs
   const regLrn = $('reg-lrn-input');

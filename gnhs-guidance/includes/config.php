@@ -456,8 +456,12 @@ function requireLogin($role = ''): array {
 
 function jsonOut(array $data, int $code = 200): void {
     http_response_code($code);
-    header('Content-Type: application/json');
-    echo json_encode($data);
+    header('Content-Type: application/json; charset=utf-8');
+    $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    if ($json === false) {
+        $json = json_encode(['success' => false, 'message' => 'Response encoding error.']);
+    }
+    echo $json;
     exit;
 }
 

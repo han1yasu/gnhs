@@ -2,7 +2,7 @@
 require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/reach_analyzer.php';
 startSession();
-header('Content-Type: application/json');
+header('Content-Type: application/json; charset=utf-8');
 
 $id = (int)($_GET['id'] ?? 0);
 if (!$id) jsonOut(['success'=>false,'message'=>'Case ID required.']);
@@ -24,8 +24,13 @@ try {
     $case = $stmt->fetch();
     if (!$case) jsonOut(['success'=>false,'message'=>'Case not found.']);
 
-    // Decrypt sensitive AES-256 encrypted fields transparently
+    // Decrypt sensitive AES-256 encrypted fields transparently & ensure clean UTF-8
     $case = decryptRowFields($case, ['description', 'resolution', 'follow_up_msg', 'guidance_recommendations', 'reopen_reason']);
+    foreach (['subject', 'description', 'ai_summary', 'resolution', 'follow_up_msg', 'guidance_recommendations', 'reopen_reason', 'student_name', 'grade_section', 'witnesses', 'reported_student_name', 'reported_student_grade'] as $utfField) {
+        if (!empty($case[$utfField]) && is_string($case[$utfField])) {
+            $case[$utfField] = normalizeUtf8String($case[$utfField]);
+        }
+    }
     $case['sentiment_flags_list'] = !empty($case['sentiment_flags']) ? (json_decode((string)$case['sentiment_flags'], true) ?: []) : [];
 
     // Action-Level Audit Trail (Item 6): record who viewed which case profile and when
@@ -89,7 +94,7 @@ try {
     $case['resolved_by_name'] = $case['assigned_counselor'] ?: null;
     $case['resolved_by_role'] = $case['assigned_counselor'] ? 'Guidance Counselor' : null;
     try {
-        $audStmt = $db->prepare("SELECT actor_name, actor_role, created_at FROM audit_logs WHERE target_type='case' AND target_id=? AND action IN ('RESOLVE_CASE','RESOLVE_COUNSELING_SESSION','UPDATE_CASE_STATUS') ORDER BY id DESC LIMIT 1");
+        $audStmt = $db->prepare("SELECT user_name AS actor_name, user_role AS actor_role, created_at FROM audit_logs WHERE target_type='case' AND target_id=? AND action IN ('RESOLVE_CASE','RESOLVE_COUNSELING_SESSION','UPDATE_CASE_STATUS') ORDER BY id DESC LIMIT 1");
         $audStmt->execute([$id]);
         $audRow = $audStmt->fetch(PDO::FETCH_ASSOC);
         if ($audRow && !empty($audRow['actor_name'])) {

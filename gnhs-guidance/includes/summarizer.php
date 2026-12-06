@@ -123,22 +123,28 @@ function callGeminiApiForReferral(string $concernType, string $studentName, stri
 function executeGeminiPromptWithFallback(string $prompt): string {
     $keys = getGeminiApiKeys();
     foreach ($keys as $apiKey) {
-        $text = executeGeminiPrompt($apiKey, $prompt);
+        $timedOut = false;
+        $text = executeGeminiPrompt($apiKey, $prompt, $timedOut);
         if ($text !== '') {
             return $text;
+        }
+        // If Gemini timed out due to network latency, return immediately to deterministic heuristic instead of compounding timeouts
+        if ($timedOut) {
+            break;
         }
     }
     return '';
 }
 
-function executeGeminiPrompt(string $apiKey, string $prompt): string {
+function executeGeminiPrompt(string $apiKey, string $prompt, bool &$timedOut = false): string {
+    $timedOut = false;
     $apiKey = trim($apiKey);
     if ($apiKey === '' || !function_exists('curl_init')) {
         return '';
     }
 
     $buildPayload = function (bool $disableThinking) use ($prompt): string {
-        $genConfig = ['maxOutputTokens' => 1024, 'temperature' => 0.3];
+        $genConfig = ['maxOutputTokens' => 768, 'temperature' => 0.25];
         if ($disableThinking) {
             $genConfig['thinkingConfig'] = ['thinkingBudget' => 0];
         }
@@ -148,17 +154,18 @@ function executeGeminiPrompt(string $apiKey, string $prompt): string {
         ]);
     };
 
-    // Single tight-timeout Gemini request with thinking disabled so intake/AI calls stay < 1.5s
-    $models = ['gemini-3.5-flash'];
+    // Prefer low-latency flash-lite models (~0.6s-1.1s) with tight timeouts so case submission stays snappy
+    $models = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
     foreach ($models as $model) {
-        foreach ([true, false] as $disableThinking) {
+        $tryModes = str_contains($model, 'lite') ? [false] : [true, false];
+        foreach ($tryModes as $disableThinking) {
             $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . urlencode($apiKey));
             curl_setopt_array($ch, [
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_POST           => true,
                 CURLOPT_POSTFIELDS     => $buildPayload($disableThinking),
                 CURLOPT_CONNECTTIMEOUT => 2,
-                CURLOPT_TIMEOUT        => 6,
+                CURLOPT_TIMEOUT        => 3,
                 CURLOPT_IPRESOLVE      => CURL_IPRESOLVE_V4,
                 CURLOPT_SSL_VERIFYPEER => false,
                 CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
@@ -166,8 +173,14 @@ function executeGeminiPrompt(string $apiKey, string $prompt): string {
 
             $response = curl_exec($ch);
             $err      = curl_error($ch);
+            $errno    = curl_errno($ch);
             $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
             curl_close($ch);
+
+            if ($errno === CURLE_OPERATION_TIMEDOUT || $httpCode === 0) {
+                $timedOut = true;
+                return '';
+            }
 
             if (!$err && $response) {
                 $data = json_decode($response, true);
@@ -176,8 +189,8 @@ function executeGeminiPrompt(string $apiKey, string $prompt): string {
                 }
                 $status = strtoupper((string)($data['error']['status'] ?? ''));
                 $errMsg = strtolower((string)($data['error']['message'] ?? ''));
-                // Retry once without thinkingConfig only if the API rejects that field
-                if ($disableThinking && $httpCode === 400 && strpos($errMsg, 'thinking') !== false) {
+                // Retry without thinkingConfig if rejected
+                if ($disableThinking && $httpCode === 400) {
                     continue;
                 }
                 // Quota, rate-limit, or key-level auth failure: stop testing models on this key so caller rotates to backup key

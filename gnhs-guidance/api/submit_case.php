@@ -104,13 +104,17 @@ if (!$studentId && empty($_SESSION['user'])) {
 
 // Process optional evidence files (pictures and videos)
 $evidenceFiles = [];
-$primaryUploadDir = __DIR__ . '/../uploads/evidence/';
-$rootUploadDir    = 'C:/xampp/htdocs/gnhs-guidance/uploads/evidence/';
-$nestedUploadDir  = 'C:/xampp/htdocs/gnhs-guidance/gnhs-guidance/uploads/evidence/';
+$appRoot          = dirname(__DIR__);
+$primaryUploadDir = $appRoot . '/uploads/evidence/';
+$siblingUploadDir = null;
+if (basename($appRoot) === 'gnhs-guidance' && is_dir(dirname($appRoot) . '/api')) {
+    $siblingUploadDir = dirname($appRoot) . '/uploads/evidence/';
+} elseif (is_dir($appRoot . '/gnhs-guidance/api')) {
+    $siblingUploadDir = $appRoot . '/gnhs-guidance/uploads/evidence/';
+}
 
-if (!is_dir($rootUploadDir))   @mkdir($rootUploadDir, 0755, true);
-if (!is_dir($nestedUploadDir)) @mkdir($nestedUploadDir, 0755, true);
 if (!is_dir($primaryUploadDir)) @mkdir($primaryUploadDir, 0755, true);
+if ($siblingUploadDir && !is_dir($siblingUploadDir)) @mkdir($siblingUploadDir, 0755, true);
 
 if (!empty($_FILES['evidence'])) {
     $files = $_FILES['evidence'];
@@ -174,13 +178,11 @@ if (!empty($_FILES['evidence'])) {
         }
 
         if ($saved) {
-            // Mirror to both directories so files resolve regardless of base path
-            if (file_exists($destPath)) {
-                if ($destPath !== $rootUploadDir . $newFileName && is_dir($rootUploadDir)) {
-                    @copy($destPath, $rootUploadDir . $newFileName);
-                }
-                if ($destPath !== $nestedUploadDir . $newFileName && is_dir($nestedUploadDir)) {
-                    @copy($destPath, $nestedUploadDir . $newFileName);
+            // Mirror to sibling directory if dual-tree layout exists so files resolve regardless of base path
+            if ($siblingUploadDir && file_exists($destPath) && is_dir($siblingUploadDir)) {
+                $mirrorDest = $siblingUploadDir . $newFileName;
+                if ($mirrorDest !== $destPath) {
+                    @copy($destPath, $mirrorDest);
                 }
             }
 

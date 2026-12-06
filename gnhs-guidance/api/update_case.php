@@ -17,6 +17,7 @@ $resolutionProcess = trim($raw['resolution_process'] ?? '');
 $sanctions         = trim($raw['sanctions'] ?? '');
 $reopenReason      = trim($raw['reopen_reason'] ?? '');
 $completeSessions  = filter_var($raw['complete_sessions'] ?? true, FILTER_VALIDATE_BOOLEAN);
+$requestedAssignTo = (int)($raw['assigned_to'] ?? 0);
 
 if (!$caseId) jsonOut(['success'=>false,'message'=>'Case ID required.']);
 if ($status && !in_array($status, ['pending', 'ongoing', 'resolved'], true)) {
@@ -49,6 +50,19 @@ try {
     $counselorName = trim(($user['first_name'] ?? '') . ' ' . ($user['last_name'] ?? ''));
     if (!$counselorName) $counselorName = 'Guidance Counselor';
 
+    // Validate optional workload assignment change sent alongside Save Status / Resolve
+    $validAssignTo = 0;
+    $validAssignName = '';
+    if ($requestedAssignTo > 0 && $requestedAssignTo !== (int)($caseData['assigned_to'] ?? 0)) {
+        $uAssignStmt = $db->prepare("SELECT id, first_name, last_name FROM users WHERE id = ? AND role IN ('admin','super_admin') AND COALESCE(is_active,1)=1 LIMIT 1");
+        $uAssignStmt->execute([$requestedAssignTo]);
+        $uAssignRow = $uAssignStmt->fetch(PDO::FETCH_ASSOC);
+        if ($uAssignRow) {
+            $validAssignTo = (int)$uAssignRow['id'];
+            $validAssignName = trim(($uAssignRow['first_name'] ?? '') . ' ' . ($uAssignRow['last_name'] ?? ''));
+        }
+    }
+
     // ── IF RESOLVED: Validate and process resolution, process, and sanctions ──
     if ($status === 'resolved') {
         if (!$resolution && !empty($caseData['resolution'])) {
@@ -71,8 +85,17 @@ try {
             $updates[] = 'priority=?';
             $params[]  = $priority;
         }
+        if ($validAssignTo > 0) {
+            $updates[] = 'assigned_to=?';
+            $params[]  = $validAssignTo;
+        }
         $params[] = $caseId;
         $db->prepare("UPDATE cases SET " . implode(',', $updates) . " WHERE id=?")->execute($params);
+        if ($validAssignTo > 0) {
+            logAuditEvent($db, $user, 'ASSIGN_COUNSELOR', 'case', $caseId, (string)$caseNumber, "Assigned to {$validAssignName} via Case Status Save");
+            $db->prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, ?, ?, 'case_update', 0, NOW())")
+               ->execute([$validAssignTo, "Case Assigned: {$caseNumber}", "Case #{$caseNumber} has been assigned to you."]);
+        }
 
         // Conclude and archive any open counseling sessions for this case
         if ($completeSessions || stripos($resolutionProcess, 'counseling') !== false) {
@@ -147,6 +170,7 @@ try {
     $updates = []; $params = [];
     if ($priority) { $updates[]='priority=?'; $params[]=$priority; }
     if ($status)   { $updates[]='status=?';   $params[]=$status;   }
+    if ($validAssignTo > 0) { $updates[]='assigned_to=?'; $params[]=$validAssignTo; }
     if ($isReopening) {
         $updates[] = 'reopen_reason=?';
         $params[]  = $reopenReason;
@@ -157,6 +181,11 @@ try {
         $updates[] = 'updated_at=NOW()';
         $params[] = $caseId;
         $db->prepare("UPDATE cases SET ".implode(',',$updates)." WHERE id=?")->execute($params);
+    }
+    if ($validAssignTo > 0) {
+        logAuditEvent($db, $user, 'ASSIGN_COUNSELOR', 'case', $caseId, (string)$caseNumber, "Assigned to {$validAssignName} via Case Status Save");
+        $db->prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, ?, ?, 'case_update', 0, NOW())")
+           ->execute([$validAssignTo, "Case Assigned: {$caseNumber}", "Case #{$caseNumber} has been assigned to you."]);
     }
 
     if ($isReopening) {

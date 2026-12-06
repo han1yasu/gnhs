@@ -1565,7 +1565,7 @@ function buildReviewModal(c, notes, session, externalRef = null) {
       <div id="counselorWorkloadBox" style="margin-bottom:12px;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);min-width:0">
         <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.4px;color:var(--text-2);margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
           <span><i class="fas fa-scale-balanced" style="color:var(--maroon)"></i> Workload Assignment</span>
-          <span style="font-size:10.5px;font-weight:600;color:var(--text-3)">Current: ${escapeHtml(c.assigned_counselor || 'Unassigned')}</span>
+          <span style="font-size:10.5px;font-weight:600;color:var(--text-3)" id="workloadCurrentLabel">Current: ${escapeHtml(c.assigned_counselor || 'Unassigned')}</span>
         </div>
         <div id="workloadCounselorList" style="font-size:11.5px;color:var(--text-3)">Loading counselor workload...</div>
       </div>
@@ -1670,11 +1670,18 @@ async function loadCounselorWorkloadForCase(caseId, currentAssignedId) {
       wrap.textContent = 'No active counselors found.';
       return;
     }
+    const assignedIdNum = Number(currentAssignedId || 0);
+    const matchedCur = assignedIdNum > 0 ? d.counselors.find(co => Number(co.id) === assignedIdNum) : null;
+    const curLabelEl = document.getElementById('workloadCurrentLabel');
+    if (curLabelEl && matchedCur) {
+      curLabelEl.textContent = 'Current: ' + matchedCur.full_name;
+    }
+
     const opts = d.counselors.map((co, idx) => {
       const badge = co.suggested ? ' ★ Best' : '';
-      const isCur = Number(co.id) === Number(currentAssignedId);
+      const isCur = Number(co.id) === assignedIdNum;
       const curTag = isCur ? ' · Current' : '';
-      const sel = (idx === 0) ? ' selected' : '';
+      const sel = (matchedCur ? isCur : (idx === 0)) ? ' selected' : '';
       return `<option value="${co.id}"${sel}>${escapeHtml(co.full_name)} (${co.active_cases} Active · ${co.load_status}${badge}${curTag})</option>`;
     }).join('');
     wrap.innerHTML = `
@@ -1693,11 +1700,20 @@ async function loadCounselorWorkloadForCase(caseId, currentAssignedId) {
 async function assignCaseToCounselor(caseId) {
   const sel = document.getElementById('assignCounselorSel');
   if (!sel || !sel.value) return;
+  const targetId = Number(sel.value);
   try {
-    const d = await apiPost(gnhsApi('assign_counselor.php'), { case_id: caseId, counselor_id: sel.value });
+    const d = await apiPost(gnhsApi('assign_counselor.php'), { case_id: caseId, counselor_id: targetId });
     if (d.success) {
+      if (_currentReviewCase) {
+        _currentReviewCase.assigned_to = targetId;
+        if (d.counselor_name) _currentReviewCase.assigned_counselor = d.counselor_name;
+      }
+      const curLabelEl = document.getElementById('workloadCurrentLabel');
+      if (curLabelEl && d.counselor_name) {
+        curLabelEl.textContent = 'Current: ' + d.counselor_name;
+      }
       showToast(d.message || 'Counselor assigned!', 'success');
-      setTimeout(() => reloadCleanPage(), 250);
+      await loadCounselorWorkloadForCase(caseId, targetId);
     } else {
       showToast(d.message || 'Assignment failed.', 'error');
     }
@@ -1775,10 +1791,12 @@ async function saveCase() {
 
   const btn = $('saveCaseBtn');
   setLoading(btn,true);
+  const assignedToVal = Number(document.getElementById('assignCounselorSel')?.value || 0);
 
   try {
     const res = await apiPost(gnhsApi('update_case.php'), {
-      case_id:_activeCaseId, priority, status, session_date:session, session_type:sessionType, location:sessionLocation, meeting_link:meetingLink
+      case_id:_activeCaseId, priority, status, session_date:session, session_type:sessionType, location:sessionLocation, meeting_link:meetingLink,
+      assigned_to: assignedToVal > 0 ? assignedToVal : null
     });
     if (res.success) {
       $('caseReviewModal').classList.add('hidden');
@@ -2112,6 +2130,8 @@ async function submitCaseResolution() {
     btn.innerHTML = '<span class="spinner"></span> Processing Resolution & Archiving…';
   }
 
+  const assignedToVal = Number(document.getElementById('assignCounselorSel')?.value || 0);
+
   try {
     const res = await apiPost(gnhsApi('update_case.php'), {
       case_id: _activeCaseId,
@@ -2121,7 +2141,8 @@ async function submitCaseResolution() {
       guidance_recommendations: guidanceRecommendations,
       resolution_process: proc,
       sanctions: sanctions,
-      complete_sessions: completeSessions
+      complete_sessions: completeSessions,
+      assigned_to: assignedToVal > 0 ? assignedToVal : null
     });
 
     if (res.success) {

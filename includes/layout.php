@@ -334,18 +334,18 @@ function renderLayout(array $user, string $pageTitle, string $activeNav, string 
           <span class="topbar-page-title"><?= htmlspecialchars($pageTitle) ?></span>
         </div>
       </a>
-      <?php if ($isTopAdmin): ?>
-      <button type="button" class="topbar-ai-settings-btn" id="topAdminAiSettingsBtn" onclick="openTopAdminAiSettingsModal()" title="AI &amp; System Settings (Developer / Principal)">
-        <i class="fas fa-sliders-h"></i>
-        <span class="ai-settings-btn-text">AI Settings</span>
-      </button>
-      <?php endif; ?>
     </div>
     <div class="topbar-right">
       <button type="button" class="help-tour-btn" id="tourTriggerBtn" onclick="startSystemTour()" title="Walk Me Through the System">
         <i class="fas fa-compass"></i>
         <span class="tour-btn-text">Guide Me</span>
       </button>
+      <?php if ($isTopAdmin): ?>
+      <button type="button" class="topbar-ai-settings-btn" id="topAdminAiSettingsBtn" onclick="openTopAdminAiSettingsModal()" title="AI &amp; System Settings (Developer / Principal)">
+        <i class="fas fa-sliders-h"></i>
+        <span class="ai-settings-btn-text">AI Settings</span>
+      </button>
+      <?php endif; ?>
       <button type="button" class="theme-toggle-btn" id="themeToggleBtn" onclick="toggleTheme()" title="Toggle Dark / Light Mode" aria-label="Toggle Theme">
         <i class="fas fa-moon" id="themeToggleIcon"></i>
       </button>

@@ -278,6 +278,7 @@ function renderLayout(array $user, string $pageTitle, string $activeNav, string 
       document.documentElement.setAttribute('data-color', 'maroon');
       localStorage.setItem('colorTheme', 'maroon');
       window.currentUserRole = <?= json_encode($role) ?>;
+      window.isTopAdminUser = <?= json_encode($isTopAdmin) ?>;
       window.currentUserName = <?= json_encode($fullName) ?>;
       window.currentUserAdvisory = <?= json_encode($user['advisory_class'] ?? '') ?>;
     })();
@@ -333,6 +334,12 @@ function renderLayout(array $user, string $pageTitle, string $activeNav, string 
           <span class="topbar-page-title"><?= htmlspecialchars($pageTitle) ?></span>
         </div>
       </a>
+      <?php if ($isTopAdmin): ?>
+      <button type="button" class="topbar-ai-settings-btn" id="topAdminAiSettingsBtn" onclick="openTopAdminAiSettingsModal()" title="AI &amp; System Settings (Developer / Principal)">
+        <i class="fas fa-sliders-h"></i>
+        <span class="ai-settings-btn-text">AI Settings</span>
+      </button>
+      <?php endif; ?>
     </div>
     <div class="topbar-right">
       <button type="button" class="help-tour-btn" id="tourTriggerBtn" onclick="startSystemTour()" title="Walk Me Through the System">

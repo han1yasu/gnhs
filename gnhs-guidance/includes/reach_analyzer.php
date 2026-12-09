@@ -15,10 +15,12 @@ function analyzeGuidanceReach(array $record, string $sourceType = 'case'): array
     $detailsText = trim((string)($record['description'] ?? ($record['observations'] ?? '')));
     $witnesses   = trim((string)($record['witnesses'] ?? ''));
 
-    // 1. Try Gemini AI with primary + backup API keys
-    $aiResult = callGeminiReachAnalyzer($sourceType, $concernType, $urgencyOrPrio, $studentName, $subject, $detailsText, $witnesses);
-    if (!empty($aiResult)) {
-        return $aiResult;
+    // 1. Try Gemini AI with primary + backup API keys when Reach Analyzer AI is enabled
+    if (isSystemAiFeatureEnabled('ai_enable_reach_analyzer')) {
+        $aiResult = callGeminiReachAnalyzer($sourceType, $concernType, $urgencyOrPrio, $studentName, $subject, $detailsText, $witnesses);
+        if (!empty($aiResult)) {
+            return $aiResult;
+        }
     }
 
     // 2. Deterministic Guidance Reach Heuristic Engine fallback
@@ -222,8 +224,9 @@ function analyzeCaseIntakeFast(string $concernType, string $subject, string $des
         }
     }
     $heuristic = smartAnalyzeStudentSentimentHeuristic($subject . "\n" . $description);
+    $allowAutoEscalate = isSystemAiFeatureEnabled('ai_auto_escalate_urgent');
 
-    if (!empty(getGeminiApiKeys()) && function_exists('curl_init') && $description !== '') {
+    if (isSystemAiFeatureEnabled('ai_enable_case_intake') && !empty(getGeminiApiKeys()) && function_exists('curl_init') && $description !== '') {
         $typeLabel = ucfirst(str_replace('_', ' ', $concernType));
         $prompt = "You are a guidance counselor at Guinayang National High School.\n"
             . "Perform TWO tasks on this student concern (supports English & Tagalog/Taglish) and respond STRICTLY with valid JSON only (no markdown fences):\n"
@@ -257,7 +260,7 @@ function analyzeCaseIntakeFast(string $concernType, string $subject, string $des
                     'sentiment_label'      => (string)$dec['sentiment_label'],
                     'sentiment_score'      => $score,
                     'flags'                => $mergedFlags,
-                    'auto_escalate_urgent' => !empty($dec['auto_escalate_urgent']) || !empty($heuristic['auto_escalate_urgent']) || $score >= 75,
+                    'auto_escalate_urgent' => $allowAutoEscalate && (!empty($dec['auto_escalate_urgent']) || !empty($heuristic['auto_escalate_urgent']) || $score >= 75),
                 ];
             }
         }
@@ -268,7 +271,7 @@ function analyzeCaseIntakeFast(string $concernType, string $subject, string $des
         'sentiment_label'      => $heuristic['sentiment_label'],
         'sentiment_score'      => $heuristic['sentiment_score'],
         'flags'                => $heuristic['flags'],
-        'auto_escalate_urgent' => $heuristic['auto_escalate_urgent'],
+        'auto_escalate_urgent' => $allowAutoEscalate && !empty($heuristic['auto_escalate_urgent']),
     ];
 }
 
@@ -291,7 +294,8 @@ function analyzeStudentSentiment(string $subject, string $description, string $c
         }
     }
     $heuristic = smartAnalyzeStudentSentimentHeuristic($text);
-    if (!empty(getGeminiApiKeys()) && function_exists('curl_init') && $text !== '') {
+    $allowAutoEscalate = isSystemAiFeatureEnabled('ai_auto_escalate_urgent');
+    if (isSystemAiFeatureEnabled('ai_enable_case_intake') && !empty(getGeminiApiKeys()) && function_exists('curl_init') && $text !== '') {
         $prompt = "You are a school mental-health sentiment screening assistant.\n"
             . "Analyze the emotional sentiment and safety urgency of this student submission (supports English and Tagalog/Taglish), IGNORING the student's chosen category dropdown.\n"
             . "IMPORTANT: Do NOT infer High Distress or Crisis for Lorem Ipsum, spam, placeholder, or mundane text; return score 0-20 Calm / Neutral with auto_escalate_urgent=false.\n"
@@ -321,13 +325,14 @@ function analyzeStudentSentiment(string $subject, string $description, string $c
                     'sentiment_label'      => (string)$dec['sentiment_label'],
                     'sentiment_score'      => $score,
                     'flags'                => array_values(array_unique(array_merge($heuristic['flags'], $flags))),
-                    'auto_escalate_urgent' => !empty($dec['auto_escalate_urgent']) || !empty($heuristic['auto_escalate_urgent']) || $score >= 75,
+                    'auto_escalate_urgent' => $allowAutoEscalate && (!empty($dec['auto_escalate_urgent']) || !empty($heuristic['auto_escalate_urgent']) || $score >= 75),
                     'summary'              => trim((string)($dec['summary'] ?? '')),
                 ];
             }
         }
     }
 
+    $heuristic['auto_escalate_urgent'] = $allowAutoEscalate && !empty($heuristic['auto_escalate_urgent']);
     return $heuristic;
 }
 

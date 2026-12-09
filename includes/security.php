@@ -308,3 +308,238 @@ function ensureTeacherDirectChatTables(PDO $db): void {
     } catch (Exception $e) {}
     $done = true;
 }
+
+/**
+ * Create system_settings table for encrypted runtime AI & configuration overrides.
+ */
+function ensureSystemSettingsTable(PDO $db): void {
+    static $done = false;
+    if ($done) return;
+    try {
+        $db->exec("CREATE TABLE IF NOT EXISTS system_settings (
+            setting_key VARCHAR(80) PRIMARY KEY,
+            setting_value TEXT DEFAULT NULL,
+            is_encrypted TINYINT(1) DEFAULT 0,
+            updated_by INT DEFAULT NULL,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    } catch (Exception $e) {}
+    $done = true;
+}
+
+function getAllowedGeminiModels(): array {
+    return [
+        'gemini-3.5-flash-lite'    => 'gemini-3.5-flash-lite (Fastest · Recommended)',
+        'gemini-flash-lite-latest' => 'gemini-flash-lite-latest (Lite Latest)',
+        'gemini-3.5-flash'         => 'gemini-3.5-flash (Standard)',
+        'gemini-2.5-flash'         => 'gemini-2.5-flash (Legacy Flash)',
+        'gemini-2.5-pro'           => 'gemini-2.5-pro (Deep Reasoning)',
+        'gemini-pro-latest'        => 'gemini-pro-latest (Pro Latest)',
+    ];
+}
+
+function getSystemSettingsDefaults(): array {
+    return [
+        'gemini_model'                  => 'gemini-3.5-flash-lite',
+        'gemini_fallback_model'         => 'gemini-flash-lite-latest',
+        'gemini_timeout_sec'            => 3,
+        'gemini_temperature'            => 0.25,
+        'ai_enable_case_intake'         => true,
+        'ai_auto_escalate_urgent'       => true,
+        'ai_enable_referral_summary'    => true,
+        'ai_enable_reach_analyzer'      => true,
+        'ai_enable_resolution_assistant'=> true,
+    ];
+}
+
+function isPlaceholderGeminiKey(string $val): bool {
+    $clean = trim($val);
+    if ($clean === '') return true;
+    $placeholders = [
+        'YOUR_PRIMARY_GEMINI_API_KEY',
+        'YOUR_BACKUP_GEMINI_API_KEY',
+        'YOUR_GEMINI_API_KEY_HERE',
+        'YOUR_BACKUP_GEMINI_API_KEY_HERE',
+    ];
+    return in_array($clean, $placeholders, true);
+}
+
+function getEnvSettingString(string $name): string {
+    $val = getenv($name);
+    if ($val === false || $val === '') {
+        $val = $_ENV[$name] ?? ($_SERVER[$name] ?? (defined($name) ? (string)constant($name) : ''));
+    }
+    return is_string($val) ? trim($val) : '';
+}
+
+function maskApiKeyForDisplay(string $key): string {
+    $clean = trim($key);
+    if ($clean === '') return '';
+    $len = strlen($clean);
+    $tailLen = $len > 6 ? 4 : min(2, $len);
+    return str_repeat('•', 24) . substr($clean, -$tailLen);
+}
+
+/**
+ * Load effective AI runtime settings combining DB-encrypted overrides with .env defaults.
+ */
+function getEffectiveAiRuntimeConfig(?PDO $db = null, bool $forceRefresh = false): array {
+    static $cached = null;
+    if ($cached !== null && !$forceRefresh) {
+        return $cached;
+    }
+
+    $defaults = getSystemSettingsDefaults();
+    $allowedModels = array_keys(getAllowedGeminiModels());
+
+    $envPrimary = getEnvSettingString('GEMINI_API_KEY');
+    if (isPlaceholderGeminiKey($envPrimary)) $envPrimary = '';
+
+    $envBackup = getEnvSettingString('GEMINI_API_KEY_BACKUP');
+    if (isPlaceholderGeminiKey($envBackup)) $envBackup = '';
+    if ($envBackup === '') {
+        $envBackup2 = getEnvSettingString('GEMINI_API_KEY_2');
+        if (!isPlaceholderGeminiKey($envBackup2)) $envBackup = $envBackup2;
+    }
+
+    $envExtra = [];
+    $multi = getEnvSettingString('GEMINI_API_KEYS');
+    if ($multi !== '') {
+        foreach (explode(',', $multi) as $part) {
+            $k = trim($part);
+            if (!isPlaceholderGeminiKey($k) && !in_array($k, $envExtra, true)) {
+                $envExtra[] = $k;
+            }
+        }
+    }
+
+    $dbRows = [];
+    $updatedAt = null;
+    try {
+        $pdo = $db ?: (function_exists('getDB') ? getDB() : null);
+        if ($pdo instanceof PDO) {
+            ensureSystemSettingsTable($pdo);
+            $stmt = $pdo->query("SELECT setting_key, setting_value, is_encrypted, updated_at FROM system_settings");
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $k = (string)($row['setting_key'] ?? '');
+                if ($k === '') continue;
+                $rawVal = (string)($row['setting_value'] ?? '');
+                $val = !empty($row['is_encrypted']) ? decryptSensitive($rawVal) : $rawVal;
+                $dbRows[$k] = trim($val);
+                if (!empty($row['updated_at']) && ($updatedAt === null || $row['updated_at'] > $updatedAt)) {
+                    $updatedAt = $row['updated_at'];
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        // Never block system operation if DB settings cannot be queried yet
+    }
+
+    $dbPrimary = $dbRows['gemini_api_key_primary'] ?? '';
+    $primarySource = 'none';
+    $primaryKey = '';
+    if ($dbPrimary !== '' && !isPlaceholderGeminiKey($dbPrimary)) {
+        $primaryKey = $dbPrimary;
+        $primarySource = 'database';
+    } elseif ($envPrimary !== '') {
+        $primaryKey = $envPrimary;
+        $primarySource = 'env';
+    }
+
+    $dbBackup = $dbRows['gemini_api_key_backup'] ?? '';
+    $backupSource = 'none';
+    $backupKey = '';
+    if ($dbBackup !== '' && !isPlaceholderGeminiKey($dbBackup)) {
+        $backupKey = $dbBackup;
+        $backupSource = 'database';
+    } elseif ($envBackup !== '') {
+        $backupKey = $envBackup;
+        $backupSource = 'env';
+    }
+
+    $model = $dbRows['gemini_model'] ?? $defaults['gemini_model'];
+    if (!in_array($model, $allowedModels, true)) {
+        $model = $defaults['gemini_model'];
+    }
+    $fallbackModel = $dbRows['gemini_fallback_model'] ?? $defaults['gemini_fallback_model'];
+    if (!in_array($fallbackModel, $allowedModels, true)) {
+        $fallbackModel = $defaults['gemini_fallback_model'];
+    }
+
+    $timeoutSec = isset($dbRows['gemini_timeout_sec']) ? (int)$dbRows['gemini_timeout_sec'] : (int)$defaults['gemini_timeout_sec'];
+    $timeoutSec = max(2, min(10, $timeoutSec));
+
+    $temperature = isset($dbRows['gemini_temperature']) ? (float)$dbRows['gemini_temperature'] : (float)$defaults['gemini_temperature'];
+    $temperature = round(max(0.0, min(1.0, $temperature)), 2);
+
+    $parseBool = static function (string $key) use ($dbRows, $defaults): bool {
+        if (!array_key_exists($key, $dbRows) || $dbRows[$key] === '') {
+            return (bool)$defaults[$key];
+        }
+        return in_array(strtolower($dbRows[$key]), ['1', 'true', 'yes', 'on'], true);
+    };
+
+    $effectiveKeys = [];
+    foreach (array_merge([$primaryKey, $backupKey], $envExtra) as $candidate) {
+        $c = trim((string)$candidate);
+        if ($c !== '' && !isPlaceholderGeminiKey($c) && !in_array($c, $effectiveKeys, true)) {
+            $effectiveKeys[] = $c;
+        }
+    }
+
+    $cached = [
+        'primary_key'                    => $primaryKey,
+        'primary_source'                 => $primarySource,
+        'backup_key'                     => $backupKey,
+        'backup_source'                  => $backupSource,
+        'effective_keys'                 => $effectiveKeys,
+        'has_env_primary'                => ($envPrimary !== ''),
+        'has_env_backup'                 => ($envBackup !== ''),
+        'gemini_model'                   => $model,
+        'gemini_fallback_model'          => $fallbackModel,
+        'gemini_timeout_sec'             => $timeoutSec,
+        'gemini_temperature'             => $temperature,
+        'ai_enable_case_intake'          => $parseBool('ai_enable_case_intake'),
+        'ai_auto_escalate_urgent'        => $parseBool('ai_auto_escalate_urgent'),
+        'ai_enable_referral_summary'     => $parseBool('ai_enable_referral_summary'),
+        'ai_enable_reach_analyzer'       => $parseBool('ai_enable_reach_analyzer'),
+        'ai_enable_resolution_assistant' => $parseBool('ai_enable_resolution_assistant'),
+        'updated_at'                     => $updatedAt,
+    ];
+
+    return $cached;
+}
+
+/**
+ * Return strictly masked, UI-safe AI settings (zero plaintext API keys ever exposed).
+ */
+function getMaskedAiSettingsForUi(?PDO $db = null, bool $forceRefresh = false): array {
+    $cfg = getEffectiveAiRuntimeConfig($db, $forceRefresh);
+    $models = [];
+    foreach (getAllowedGeminiModels() as $id => $label) {
+        $models[] = ['id' => $id, 'label' => $label];
+    }
+
+    return [
+        'primary_key_configured'         => ($cfg['primary_key'] !== ''),
+        'primary_key_masked'             => maskApiKeyForDisplay($cfg['primary_key']),
+        'primary_key_source'             => $cfg['primary_source'],
+        'has_env_primary'                => $cfg['has_env_primary'],
+        'backup_key_configured'          => ($cfg['backup_key'] !== ''),
+        'backup_key_masked'              => maskApiKeyForDisplay($cfg['backup_key']),
+        'backup_key_source'              => $cfg['backup_source'],
+        'has_env_backup'                 => $cfg['has_env_backup'],
+        'gemini_model'                   => $cfg['gemini_model'],
+        'gemini_fallback_model'          => $cfg['gemini_fallback_model'],
+        'gemini_timeout_sec'             => $cfg['gemini_timeout_sec'],
+        'gemini_temperature'             => $cfg['gemini_temperature'],
+        'ai_enable_case_intake'          => $cfg['ai_enable_case_intake'],
+        'ai_auto_escalate_urgent'        => $cfg['ai_auto_escalate_urgent'],
+        'ai_enable_referral_summary'     => $cfg['ai_enable_referral_summary'],
+        'ai_enable_reach_analyzer'       => $cfg['ai_enable_reach_analyzer'],
+        'ai_enable_resolution_assistant' => $cfg['ai_enable_resolution_assistant'],
+        'available_models'               => $models,
+        'defaults'                       => getSystemSettingsDefaults(),
+        'updated_at'                     => $cfg['updated_at'],
+    ];
+}

@@ -34,12 +34,16 @@ function generateReferralSummary(string $concernType, string $studentName, strin
 }
 
 /**
- * Collect configured Gemini API keys in priority order (primary first, then backup keys).
+ * Collect configured Gemini API keys in priority order (encrypted DB override first, then .env keys).
  */
 function getGeminiApiKeys(): array {
+    if (function_exists('getEffectiveAiRuntimeConfig')) {
+        $cfg = getEffectiveAiRuntimeConfig();
+        return $cfg['effective_keys'] ?? [];
+    }
+
     $candidates = [];
-    $envNames = ['GEMINI_API_KEY', 'GEMINI_API_KEY_BACKUP', 'GEMINI_API_KEY_2'];
-    foreach ($envNames as $name) {
+    foreach (['GEMINI_API_KEY', 'GEMINI_API_KEY_BACKUP', 'GEMINI_API_KEY_2'] as $name) {
         $val = getenv($name);
         if ($val === false || $val === '') {
             $val = $_ENV[$name] ?? ($_SERVER[$name] ?? (defined($name) ? constant($name) : ''));
@@ -80,10 +84,21 @@ function getGeminiApiKeys(): array {
 }
 
 /**
+ * Check whether an optional AI feature toggle is enabled in runtime settings.
+ */
+function isSystemAiFeatureEnabled(string $featureKey): bool {
+    if (!function_exists('getEffectiveAiRuntimeConfig')) {
+        return true;
+    }
+    $cfg = getEffectiveAiRuntimeConfig();
+    return array_key_exists($featureKey, $cfg) ? !empty($cfg[$featureKey]) : true;
+}
+
+/**
  * Call Gemini API if at least one valid key is provided
  */
 function callGeminiApiForCase(string $concernType, string $subject, string $description): string {
-    if (empty(getGeminiApiKeys()) || !function_exists('curl_init')) {
+    if (!isSystemAiFeatureEnabled('ai_enable_case_intake') || empty(getGeminiApiKeys()) || !function_exists('curl_init')) {
         return '';
     }
 
@@ -103,7 +118,7 @@ function callGeminiApiForCase(string $concernType, string $subject, string $desc
 }
 
 function callGeminiApiForReferral(string $concernType, string $studentName, string $observations): string {
-    if (empty(getGeminiApiKeys()) || !function_exists('curl_init')) {
+    if (!isSystemAiFeatureEnabled('ai_enable_referral_summary') || empty(getGeminiApiKeys()) || !function_exists('curl_init')) {
         return '';
     }
 
@@ -143,8 +158,14 @@ function executeGeminiPrompt(string $apiKey, string $prompt, bool &$timedOut = f
         return '';
     }
 
-    $buildPayload = function (bool $disableThinking) use ($prompt): string {
-        $genConfig = ['maxOutputTokens' => 768, 'temperature' => 0.25];
+    $cfg = function_exists('getEffectiveAiRuntimeConfig') ? getEffectiveAiRuntimeConfig() : [];
+    $primaryModel = (string)($cfg['gemini_model'] ?? 'gemini-3.5-flash-lite');
+    $fallbackModel = (string)($cfg['gemini_fallback_model'] ?? 'gemini-flash-lite-latest');
+    $timeoutSec = max(2, min(10, (int)($cfg['gemini_timeout_sec'] ?? 3)));
+    $temperature = round(max(0.0, min(1.0, (float)($cfg['gemini_temperature'] ?? 0.25))), 2);
+
+    $buildPayload = function (bool $disableThinking) use ($prompt, $temperature): string {
+        $genConfig = ['maxOutputTokens' => 768, 'temperature' => $temperature];
         if ($disableThinking) {
             $genConfig['thinkingConfig'] = ['thinkingBudget' => 0];
         }
@@ -154,8 +175,7 @@ function executeGeminiPrompt(string $apiKey, string $prompt, bool &$timedOut = f
         ]);
     };
 
-    // Prefer low-latency flash-lite models (~0.6s-1.1s) with tight timeouts so case submission stays snappy
-    $models = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
+    $models = array_values(array_unique(array_filter([$primaryModel, $fallbackModel])));
     foreach ($models as $model) {
         $tryModes = str_contains($model, 'lite') ? [false] : [true, false];
         foreach ($tryModes as $disableThinking) {
@@ -164,8 +184,8 @@ function executeGeminiPrompt(string $apiKey, string $prompt, bool &$timedOut = f
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_POST           => true,
                 CURLOPT_POSTFIELDS     => $buildPayload($disableThinking),
-                CURLOPT_CONNECTTIMEOUT => 2,
-                CURLOPT_TIMEOUT        => 3,
+                CURLOPT_CONNECTTIMEOUT => min(2, $timeoutSec),
+                CURLOPT_TIMEOUT        => $timeoutSec,
                 CURLOPT_IPRESOLVE      => CURL_IPRESOLVE_V4,
                 CURLOPT_SSL_VERIFYPEER => false,
                 CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
@@ -412,7 +432,7 @@ function generateResolutionSuggestion(string $concernType, string $subject, stri
         ];
     }
 
-    if (!empty(getGeminiApiKeys()) && function_exists('curl_init')) {
+    if (isSystemAiFeatureEnabled('ai_enable_resolution_assistant') && !empty(getGeminiApiKeys()) && function_exists('curl_init')) {
         $typeLabel = ucfirst(str_replace('_', ' ', $concernType));
         $prompt = "You are a professional school guidance counselor at Guinayang National High School (GNHS).\n"
                 . "Based on the case details and the counselor's direct interview observations and case notes, suggest an official resolution summary and appropriate student handbook sanction.\n\n"
@@ -512,7 +532,7 @@ function analyzeSessionConclusion(string $concernType, string $subject, string $
         ];
     }
 
-    if (!empty(getGeminiApiKeys()) && function_exists('curl_init')) {
+    if (isSystemAiFeatureEnabled('ai_enable_resolution_assistant') && !empty(getGeminiApiKeys()) && function_exists('curl_init')) {
         $typeLabel = ucfirst(str_replace('_', ' ', $concernType));
         $sessionCount = count($existingSessions);
         $prompt = "You are a licensed school guidance counselor and clinical supervisor at Guinayang National High School (GNHS) in the Philippines.\n"

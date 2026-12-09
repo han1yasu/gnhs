@@ -2851,3 +2851,412 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('resize', updateSidebarHighlight);
   }
 });
+
+// ════════════════════════════════════════════════════════════════
+// TOP ADMIN (Developer & Principal) — AI & System Settings Controller
+// ════════════════════════════════════════════════════════════════
+const _aiSettingsState = { clearPrimary: false, clearBackup: false, loaded: null };
+
+function ensureTopAdminAiSettingsModal() {
+  let modal = document.getElementById('topAdminAiSettingsModal');
+  if (modal) {
+    if (modal.parentElement !== document.body) document.body.appendChild(modal);
+    return modal;
+  }
+
+  modal = document.createElement('div');
+  modal.id = 'topAdminAiSettingsModal';
+  modal.className = 'modal-overlay hidden';
+  modal.style.zIndex = '100250';
+  modal.onclick = function(e) {
+    if (e.target === modal) closeTopAdminAiSettingsModal();
+  };
+
+  modal.innerHTML = `
+    <div class="modal-box">
+      <div class="ai-cfg-header">
+        <div style="display:flex;align-items:center;gap:11px;min-width:0">
+          <div style="width:38px;height:38px;border-radius:10px;background:rgba(255,255,255,0.16);display:flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0">
+            <i class="fas fa-sliders-h"></i>
+          </div>
+          <div style="min-width:0">
+            <div style="font-size:15.5px;font-weight:800;line-height:1.25">Settings &amp; AI Configuration</div>
+            <div style="font-size:11.5px;opacity:0.84;margin-top:2px">Developer &amp; Principal Controls · AES-256 Encrypted DB + .env Fallback</div>
+          </div>
+        </div>
+        <button type="button" onclick="closeTopAdminAiSettingsModal()" style="background:rgba(255,255,255,0.16);border:none;color:#fff;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:14px;display:inline-flex;align-items:center;justify-content:center" title="Close">
+          <i class="fas fa-times"></i>
+        </button>
+      </div>
+
+      <div class="ai-cfg-body" id="topAdminAiSettingsBody">
+        <div class="ai-cfg-section" id="aiCfgSectionKeys">
+          <button type="button" class="ai-cfg-section-btn" onclick="this.parentElement.classList.toggle('collapsed')">
+            <span><i class="fas fa-key" style="color:var(--maroon);margin-right:6px"></i> Gemini API Keys &amp; Model Settings</span>
+            <i class="fas fa-chevron-down ai-cfg-chevron"></i>
+          </button>
+          <div class="ai-cfg-section-content">
+            <div class="ai-cfg-field">
+              <div class="ai-cfg-label-row">
+                <label for="cfgPrimaryApiKey">Primary Gemini API Key <span style="color:#dc2626">*</span></label>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <span id="cfgPrimarySourceBadge" class="ai-cfg-source-pill">Loading...</span>
+                  <button type="button" id="cfgPrimaryRevertBtn" onclick="markAiKeyRevert('primary')" class="btn-sm-outline" style="display:none;font-size:10.5px;padding:2px 7px">Use .env Default</button>
+                </div>
+              </div>
+              <div class="ai-cfg-key-wrap">
+                <input type="password" id="cfgPrimaryApiKey" class="ai-cfg-input" placeholder="Leave blank to keep active key (paste new key to override)" autocomplete="new-password" spellcheck="false"/>
+                <button type="button" class="btn-sm-outline" onclick="toggleAiKeyInputVisibility('cfgPrimaryApiKey', this)" title="Show/Hide newly typed key" style="padding:8px 10px;flex-shrink:0"><i class="fas fa-eye"></i></button>
+              </div>
+              <div id="cfgPrimaryMaskHint" class="ai-cfg-hint">Stored encrypted in database using APP_ENCRYPTION_KEY, falling back to <code>.env</code>.</div>
+              <div id="cfgPrimaryTestResult"></div>
+            </div>
+
+            <div class="ai-cfg-field">
+              <div class="ai-cfg-label-row">
+                <label for="cfgBackupApiKey">Backup Gemini API Key (Failover)</label>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <span id="cfgBackupSourceBadge" class="ai-cfg-source-pill">Loading...</span>
+                  <button type="button" id="cfgBackupRevertBtn" onclick="markAiKeyRevert('backup')" class="btn-sm-outline" style="display:none;font-size:10.5px;padding:2px 7px">Use .env Default</button>
+                </div>
+              </div>
+              <div class="ai-cfg-key-wrap">
+                <input type="password" id="cfgBackupApiKey" class="ai-cfg-input" placeholder="Optional failover key (used automatically on 401/403/429 quota limits)" autocomplete="new-password" spellcheck="false"/>
+                <button type="button" class="btn-sm-outline" onclick="toggleAiKeyInputVisibility('cfgBackupApiKey', this)" title="Show/Hide newly typed key" style="padding:8px 10px;flex-shrink:0"><i class="fas fa-eye"></i></button>
+              </div>
+              <div id="cfgBackupMaskHint" class="ai-cfg-hint">Automatically rotated to if Primary hits quota or auth limits.</div>
+              <div id="cfgBackupTestResult"></div>
+            </div>
+
+            <div class="ai-cfg-two-col">
+              <div class="ai-cfg-field">
+                <div class="ai-cfg-label-row"><label for="cfgGeminiModel">Primary Gemini Model</label></div>
+                <select id="cfgGeminiModel" class="ai-cfg-select"></select>
+              </div>
+              <div class="ai-cfg-field">
+                <div class="ai-cfg-label-row"><label for="cfgFallbackModel">Fallback Gemini Model</label></div>
+                <select id="cfgFallbackModel" class="ai-cfg-select"></select>
+              </div>
+            </div>
+
+            <div class="ai-cfg-two-col">
+              <div class="ai-cfg-field">
+                <div class="ai-cfg-label-row"><label for="cfgGeminiTimeout">Request Timeout (Seconds)</label></div>
+                <select id="cfgGeminiTimeout" class="ai-cfg-select">
+                  <option value="2">2s (Fastest Failover)</option>
+                  <option value="3">3s (Recommended · Default)</option>
+                  <option value="5">5s (Balanced)</option>
+                  <option value="8">8s (Patient)</option>
+                  <option value="10">10s (Max)</option>
+                </select>
+              </div>
+              <div class="ai-cfg-field">
+                <div class="ai-cfg-label-row"><label for="cfgGeminiTemp">AI Temperature</label></div>
+                <select id="cfgGeminiTemp" class="ai-cfg-select">
+                  <option value="0.10">0.10 (Strict &amp; Factual)</option>
+                  <option value="0.25">0.25 (Recommended · Balanced)</option>
+                  <option value="0.40">0.40 (Natural Phrasing)</option>
+                  <option value="0.60">0.60 (Expressive)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="ai-cfg-section" id="aiCfgSectionModules">
+          <button type="button" class="ai-cfg-section-btn" onclick="this.parentElement.classList.toggle('collapsed')">
+            <span><i class="fas fa-sliders" style="color:var(--maroon);margin-right:6px"></i> GNHS AI System Modules</span>
+            <i class="fas fa-chevron-down ai-cfg-chevron"></i>
+          </button>
+          <div class="ai-cfg-section-content">
+            <div class="ai-cfg-hint" style="margin-top:8px;margin-bottom:4px">Control which Guidance System workflows call Gemini AI (deterministic local engine remains active whenever disabled).</div>
+
+            <label class="ai-cfg-toggle-row" style="cursor:pointer">
+              <div>
+                <div class="ai-cfg-toggle-title">Student Concern Intake AI Summary &amp; Sentiment</div>
+                <div class="ai-cfg-toggle-desc">Generates concise intake summary &amp; emotional screening score on concern submission.</div>
+              </div>
+              <input type="checkbox" id="cfgToggleCaseIntake" style="width:18px;height:18px;accent-color:var(--maroon);cursor:pointer;flex-shrink:0"/>
+            </label>
+
+            <label class="ai-cfg-toggle-row" style="cursor:pointer">
+              <div>
+                <div class="ai-cfg-toggle-title">Auto-Escalate Crisis / High Distress Priority</div>
+                <div class="ai-cfg-toggle-desc">Automatically elevates self-harm or high-distress concerns to High Priority &amp; urgent alerts.</div>
+              </div>
+              <input type="checkbox" id="cfgToggleAutoEscalate" style="width:18px;height:18px;accent-color:var(--maroon);cursor:pointer;flex-shrink:0"/>
+            </label>
+
+            <label class="ai-cfg-toggle-row" style="cursor:pointer">
+              <div>
+                <div class="ai-cfg-toggle-title">Teacher Referral AI Summarizer</div>
+                <div class="ai-cfg-toggle-desc">Summarizes teacher referral observations for guidance review.</div>
+              </div>
+              <input type="checkbox" id="cfgToggleReferralAi" style="width:18px;height:18px;accent-color:var(--maroon);cursor:pointer;flex-shrink:0"/>
+            </label>
+
+            <label class="ai-cfg-toggle-row" style="cursor:pointer">
+              <div>
+                <div class="ai-cfg-toggle-title">Guidance Reach Evaluator (Within vs Outside Reach)</div>
+                <div class="ai-cfg-toggle-desc">Uses Gemini AI when evaluating external escalation / reach scope in case &amp; referral modals.</div>
+              </div>
+              <input type="checkbox" id="cfgToggleReachAi" style="width:18px;height:18px;accent-color:var(--maroon);cursor:pointer;flex-shrink:0"/>
+            </label>
+
+            <label class="ai-cfg-toggle-row" style="cursor:pointer">
+              <div>
+                <div class="ai-cfg-toggle-title">Session Resolution &amp; Follow-Up AI Recommender</div>
+                <div class="ai-cfg-toggle-desc">Assists counselors with resolution wording, handbook measures, and session conclusion checks.</div>
+              </div>
+              <input type="checkbox" id="cfgToggleResolutionAi" style="width:18px;height:18px;accent-color:var(--maroon);cursor:pointer;flex-shrink:0"/>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="ai-cfg-footer">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn-secondary" id="cfgTestKeysBtn" onclick="testTopAdminGeminiKeys()" style="padding:8px 13px;font-size:12.5px">
+            <i class="fas fa-plug"></i> Test Keys
+          </button>
+          <button type="button" class="btn-secondary" id="cfgResetBtn" onclick="resetTopAdminAiSettings()" style="padding:8px 13px;font-size:12.5px">
+            <i class="fas fa-rotate-left"></i> Reset Defaults
+          </button>
+        </div>
+        <button type="button" class="btn-primary" id="cfgSaveBtn" onclick="saveTopAdminAiSettings()" style="padding:9px 18px;font-size:13px">
+          <i class="fas fa-save"></i> Save Settings
+        </button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+  return modal;
+}
+
+function toggleAiKeyInputVisibility(inputId, btnEl) {
+  const input = document.getElementById(inputId);
+  if (!input) return;
+  const isPass = input.type === 'password';
+  input.type = isPass ? 'text' : 'password';
+  if (btnEl) {
+    const ic = btnEl.querySelector('i');
+    if (ic) ic.className = isPass ? 'fas fa-eye-slash' : 'fas fa-eye';
+  }
+}
+
+function markAiKeyRevert(slot) {
+  if (slot === 'primary') {
+    _aiSettingsState.clearPrimary = true;
+    const inp = document.getElementById('cfgPrimaryApiKey');
+    if (inp) { inp.value = ''; inp.placeholder = 'Will revert to .env primary key when saved'; }
+    const b = document.getElementById('cfgPrimarySourceBadge');
+    if (b) { b.textContent = 'Reverting to .env'; b.className = 'ai-cfg-source-pill is-env'; }
+  } else {
+    _aiSettingsState.clearBackup = true;
+    const inp = document.getElementById('cfgBackupApiKey');
+    if (inp) { inp.value = ''; inp.placeholder = 'Will revert to .env backup key when saved'; }
+    const b = document.getElementById('cfgBackupSourceBadge');
+    if (b) { b.textContent = 'Reverting to .env'; b.className = 'ai-cfg-source-pill is-env'; }
+  }
+}
+
+function applyMaskedAiSettingsToModal(s) {
+  if (!s) return;
+  _aiSettingsState.loaded = s;
+  _aiSettingsState.clearPrimary = false;
+  _aiSettingsState.clearBackup = false;
+
+  const sourceLabels = {
+    database: { text: 'DB Override (Encrypted)', cls: 'ai-cfg-source-pill is-db' },
+    env:      { text: 'Active (.env Default)',   cls: 'ai-cfg-source-pill is-env' },
+    none:     { text: 'Not Configured',          cls: 'ai-cfg-source-pill is-none' },
+  };
+
+  const pBadge = document.getElementById('cfgPrimarySourceBadge');
+  const pInfo = sourceLabels[s.primary_key_source] || sourceLabels.none;
+  if (pBadge) { pBadge.textContent = pInfo.text; pBadge.className = pInfo.cls; }
+  const pRev = document.getElementById('cfgPrimaryRevertBtn');
+  if (pRev) pRev.style.display = (s.primary_key_source === 'database') ? 'inline-flex' : 'none';
+  const pInp = document.getElementById('cfgPrimaryApiKey');
+  if (pInp) {
+    pInp.value = '';
+    pInp.type = 'password';
+    pInp.placeholder = s.primary_key_configured
+      ? ('Active: ' + s.primary_key_masked + ' (leave blank to keep)')
+      : 'Paste Gemini Primary API Key';
+  }
+  const pHint = document.getElementById('cfgPrimaryMaskHint');
+  if (pHint) {
+    pHint.textContent = s.primary_key_configured
+      ? ('Current masked key: ' + s.primary_key_masked + ' · Stored safely on server.')
+      : 'No Primary API Key configured yet in DB or .env.';
+  }
+
+  const bBadge = document.getElementById('cfgBackupSourceBadge');
+  const bInfo = sourceLabels[s.backup_key_source] || sourceLabels.none;
+  if (bBadge) { bBadge.textContent = bInfo.text; bBadge.className = bInfo.cls; }
+  const bRev = document.getElementById('cfgBackupRevertBtn');
+  if (bRev) bRev.style.display = (s.backup_key_source === 'database') ? 'inline-flex' : 'none';
+  const bInp = document.getElementById('cfgBackupApiKey');
+  if (bInp) {
+    bInp.value = '';
+    bInp.type = 'password';
+    bInp.placeholder = s.backup_key_configured
+      ? ('Active: ' + s.backup_key_masked + ' (leave blank to keep)')
+      : 'Optional Backup Gemini API Key (failover)';
+  }
+  const bHint = document.getElementById('cfgBackupMaskHint');
+  if (bHint) {
+    bHint.textContent = s.backup_key_configured
+      ? ('Current masked backup key: ' + s.backup_key_masked + ' · Rotates automatically on 401/403/429.')
+      : 'No Backup API Key configured yet.';
+  }
+
+  const models = Array.isArray(s.available_models) ? s.available_models : [];
+  ['cfgGeminiModel', 'cfgFallbackModel'].forEach((selId, idx) => {
+    const sel = document.getElementById(selId);
+    if (!sel) return;
+    sel.innerHTML = models.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)}</option>`).join('');
+    sel.value = idx === 0 ? (s.gemini_model || 'gemini-3.5-flash-lite') : (s.gemini_fallback_model || 'gemini-flash-lite-latest');
+  });
+
+  const tSel = document.getElementById('cfgGeminiTimeout');
+  if (tSel) tSel.value = String(s.gemini_timeout_sec || 3);
+
+  const tempSel = document.getElementById('cfgGeminiTemp');
+  if (tempSel) tempSel.value = Number(s.gemini_temperature ?? 0.25).toFixed(2);
+
+  const setChk = (id, val) => { const el = document.getElementById(id); if (el) el.checked = !!val; };
+  setChk('cfgToggleCaseIntake', s.ai_enable_case_intake);
+  setChk('cfgToggleAutoEscalate', s.ai_auto_escalate_urgent);
+  setChk('cfgToggleReferralAi', s.ai_enable_referral_summary);
+  setChk('cfgToggleReachAi', s.ai_enable_reach_analyzer);
+  setChk('cfgToggleResolutionAi', s.ai_enable_resolution_assistant);
+}
+
+async function openTopAdminAiSettingsModal() {
+  if (!window.isTopAdminUser) return;
+  const modal = ensureTopAdminAiSettingsModal();
+  const pRes = document.getElementById('cfgPrimaryTestResult');
+  const bRes = document.getElementById('cfgBackupTestResult');
+  if (pRes) pRes.innerHTML = '';
+  if (bRes) bRes.innerHTML = '';
+  modal.classList.remove('hidden');
+  modal.style.display = 'flex';
+  await loadTopAdminAiSettings();
+}
+
+function closeTopAdminAiSettingsModal() {
+  const modal = document.getElementById('topAdminAiSettingsModal');
+  if (modal) {
+    modal.classList.add('hidden');
+    modal.style.display = 'none';
+  }
+}
+
+async function loadTopAdminAiSettings() {
+  try {
+    const res = await fetch(gnhsApi('system_ai_settings.php?_t=' + Date.now()), {
+      cache: 'no-store',
+      credentials: 'same-origin'
+    });
+    const d = await res.json();
+    if (d && d.success && d.settings) {
+      applyMaskedAiSettingsToModal(d.settings);
+    } else {
+      showToast((d && d.message) || 'Failed to load AI settings.', 'error');
+    }
+  } catch (e) {
+    showToast('Unable to fetch AI settings from server.', 'error');
+  }
+}
+
+async function saveTopAdminAiSettings() {
+  const btn = document.getElementById('cfgSaveBtn');
+  setLoading(btn, true);
+  try {
+    const payload = {
+      action: 'save',
+      primary_api_key: (document.getElementById('cfgPrimaryApiKey')?.value || '').trim(),
+      backup_api_key: (document.getElementById('cfgBackupApiKey')?.value || '').trim(),
+      clear_primary_key: _aiSettingsState.clearPrimary,
+      clear_backup_key: _aiSettingsState.clearBackup,
+      gemini_model: document.getElementById('cfgGeminiModel')?.value || 'gemini-3.5-flash-lite',
+      gemini_fallback_model: document.getElementById('cfgFallbackModel')?.value || 'gemini-flash-lite-latest',
+      gemini_timeout_sec: Number(document.getElementById('cfgGeminiTimeout')?.value || 3),
+      gemini_temperature: Number(document.getElementById('cfgGeminiTemp')?.value || 0.25),
+      ai_enable_case_intake: !!document.getElementById('cfgToggleCaseIntake')?.checked,
+      ai_auto_escalate_urgent: !!document.getElementById('cfgToggleAutoEscalate')?.checked,
+      ai_enable_referral_summary: !!document.getElementById('cfgToggleReferralAi')?.checked,
+      ai_enable_reach_analyzer: !!document.getElementById('cfgToggleReachAi')?.checked,
+      ai_enable_resolution_assistant: !!document.getElementById('cfgToggleResolutionAi')?.checked,
+    };
+
+    const res = await apiPost(gnhsApi('system_ai_settings.php'), payload);
+    if (res && res.success) {
+      if (res.settings) applyMaskedAiSettingsToModal(res.settings);
+      showToast(res.message || 'AI settings saved securely.', 'success');
+    } else {
+      showToast((res && res.message) || 'Failed to save AI settings.', 'error');
+    }
+  } catch (e) {
+    showToast('Error saving AI settings.', 'error');
+  } finally {
+    setLoading(btn, false);
+  }
+}
+
+async function testTopAdminGeminiKeys() {
+  const btn = document.getElementById('cfgTestKeysBtn');
+  setLoading(btn, true);
+  try {
+    const payload = {
+      action: 'test',
+      primary_api_key: (document.getElementById('cfgPrimaryApiKey')?.value || '').trim(),
+      backup_api_key: (document.getElementById('cfgBackupApiKey')?.value || '').trim(),
+      gemini_model: document.getElementById('cfgGeminiModel')?.value || 'gemini-3.5-flash-lite',
+    };
+    const res = await apiPost(gnhsApi('system_ai_settings.php'), payload);
+    const renderProbe = (targetId, probe) => {
+      const el = document.getElementById(targetId);
+      if (!el || !probe) return;
+      const cls = probe.ok ? 'ai-cfg-test-badge ok' : 'ai-cfg-test-badge err';
+      const ic = probe.ok ? 'fa-check-circle' : 'fa-exclamation-circle';
+      const extra = probe.error ? (' — ' + escapeHtml(probe.error)) : '';
+      el.innerHTML = `<span class="${cls}"><i class="fas ${ic}"></i> ${escapeHtml(probe.status_label || '')}${extra}</span>`;
+    };
+    if (res && res.success) {
+      renderProbe('cfgPrimaryTestResult', res.primary);
+      renderProbe('cfgBackupTestResult', res.backup);
+    } else {
+      showToast((res && res.message) || 'Key test failed.', 'error');
+    }
+  } catch (e) {
+    showToast('Error testing Gemini keys.', 'error');
+  } finally {
+    setLoading(btn, false);
+  }
+}
+
+async function resetTopAdminAiSettings() {
+  const btn = document.getElementById('cfgResetBtn');
+  setLoading(btn, true);
+  try {
+    const res = await apiPost(gnhsApi('system_ai_settings.php'), { action: 'reset' });
+    if (res && res.success) {
+      if (res.settings) applyMaskedAiSettingsToModal(res.settings);
+      const pRes = document.getElementById('cfgPrimaryTestResult');
+      const bRes = document.getElementById('cfgBackupTestResult');
+      if (pRes) pRes.innerHTML = '';
+      if (bRes) bRes.innerHTML = '';
+      showToast(res.message || 'Reset to .env keys and defaults.', 'success');
+    } else {
+      showToast((res && res.message) || 'Reset failed.', 'error');
+    }
+  } catch (e) {
+    showToast('Error resetting AI settings.', 'error');
+  } finally {
+    setLoading(btn, false);
+  }
+}
